@@ -116,6 +116,23 @@ Per request:
    non-streaming, refund the unused reservation as the delta. Running estimate is
    used ONLY to trigger the cutoff, never for billing.
 
+### Cost optimization — cache-breakpoint injection (Phase 4b, optional, off by default)
+
+Inspired by `pino` (https://github.com/alxsuv/pino), a ~500-line reverse proxy that
+rewrites Claude Code requests to place prompt-cache breakpoints the client omits.
+Because the proxy already sits in the request path and rewrites the body, it can
+inject `cache_control` breakpoints on the large, stable head of a request (tool
+definitions + system prompt) before forwarding. With Fable 5's **90% input-cache
+discount** this directly stretches every org's weekly pool — the same justified $
+buys ~5× the work on cache-stable agent loops.
+
+Rules: opt-in per org (a `cache_optimization` flag); **never change response
+content**, only caching metadata; bill on Anthropic's reported `cache_read` /
+`cache_creation` token classes (already in step 6), so savings show up truthfully
+in the ledger. Implemented as a pluggable request-transform stage in the proxy
+pipeline so other transforms (e.g. dropping unused tools) can be added later.
+Strictly additive — if the flag is off, the proxy forwards bytes unchanged.
+
 ### Web UI (LiveView)
 
 - **Engineer:** submit usage request (model + $ + justification); list allocations
@@ -182,6 +199,9 @@ sharpen inference and document interfaces.
 4. **Proxy** — token issuance, Plug auth pipeline, Finch streaming forward, SSE
    metering + live cutoff, non-streaming reservation/refund, settlement on
    Anthropic-reported usage, reconciliation.
+   - **4b (optional):** pluggable request-transform stage; cache-breakpoint
+     injection (pino-style) behind a per-org flag to stretch the pool via the
+     90% input-cache discount.
 5. **Dashboards** — engineer / voter / admin LiveViews; usage + ledger views;
    token copy + setup snippet.
 6. **Deploy** — fly.io, Postgres, secrets (`CLOAK_KEY`, `SECRET_KEY_BASE`,
