@@ -394,4 +394,25 @@ defmodule Requestmythos.AccountsTest do
       refute inspect(%User{password: "123456"}) =~ "password: \"123456\""
     end
   end
+
+  describe "orgs" do
+    alias Requestmythos.Accounts.Org
+
+    test "create_org/1 with valid data creates an org with a slug" do
+      assert {:ok, %Org{} = org} = Accounts.create_org(%{name: "Acme Inc"})
+      assert org.name == "Acme Inc"
+      assert org.slug == "acme-inc"
+    end
+
+    test "create_org/1 requires a name" do
+      assert {:error, changeset} = Accounts.create_org(%{})
+      assert %{name: ["can't be blank"]} = errors_on(changeset)
+    end
+
+    test "create_org/1 enforces unique slug" do
+      {:ok, _} = Accounts.create_org(%{name: "Acme Inc"})
+      assert {:error, changeset} = Accounts.create_org(%{name: "Acme Inc"})
+      assert %{slug: ["has already been taken"]} = errors_on(changeset)
+    end
+  end
 end

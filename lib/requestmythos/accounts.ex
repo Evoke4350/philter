@@ -6,7 +6,7 @@ defmodule Requestmythos.Accounts do
   import Ecto.Query, warn: false
   alias Requestmythos.Repo
 
-  alias Requestmythos.Accounts.{User, UserToken, UserNotifier}
+  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org}
 
   ## Database getters
 
@@ -279,6 +279,14 @@ defmodule Requestmythos.Accounts do
   def delete_user_session_token(token) do
     Repo.delete_all(from(UserToken, where: [token: ^token, context: "session"]))
     :ok
+  end
+
+  ## Orgs
+
+  def create_org(attrs) do
+    %Org{}
+    |> Org.changeset(attrs)
+    |> Repo.insert()
   end
 
   ## Token helper
