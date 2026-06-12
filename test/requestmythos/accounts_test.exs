@@ -451,4 +451,32 @@ defmodule Requestmythos.AccountsTest do
       assert scope.role == nil
     end
   end
+
+  describe "invites" do
+    test "create_invite/3 returns a raw token; only the hash is stored" do
+      owner = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, owner)
+      assert {:ok, {invite, raw_token}} =
+               Accounts.create_invite(org, "new@example.com", :member)
+      assert is_binary(raw_token) and byte_size(raw_token) > 20
+      assert invite.token_hash != raw_token
+      assert invite.email == "new@example.com"
+      assert invite.role == :member
+    end
+
+    test "accept_invite/2 makes the user a member with the invited role" do
+      owner = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, owner)
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(org, "new@example.com", :admin)
+      user = user_fixture()
+      assert {:ok, membership} = Accounts.accept_invite(raw_token, user)
+      assert membership.role == :admin
+      assert Accounts.member_role(org, user) == :admin
+    end
+
+    test "accept_invite/2 rejects an unknown token" do
+      user = user_fixture()
+      assert {:error, :invalid_token} = Accounts.accept_invite("nope", user)
+    end
+  end
 end

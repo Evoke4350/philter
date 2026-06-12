@@ -6,7 +6,7 @@ defmodule Requestmythos.Accounts do
   import Ecto.Query, warn: false
   alias Requestmythos.Repo
 
-  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org, Membership, Scope}
+  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org, Membership, Scope, Invite}
 
   ## Database getters
 
@@ -314,6 +314,60 @@ defmodule Requestmythos.Accounts do
     role = member_role(org, user)
     base = Scope.for_user(user)
     if role, do: Scope.put_org(base, org, role), else: base
+  end
+
+  ## Invites
+
+  @invite_ttl_days 7
+
+  def create_invite(%Org{} = org, email, role) when role in [:owner, :admin, :member] do
+    raw = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+    hash = :crypto.hash(:sha256, raw)
+    expires_at = DateTime.utc_now() |> DateTime.add(@invite_ttl_days * 86_400, :second) |> DateTime.truncate(:second)
+
+    changeset =
+      Invite.changeset(%Invite{}, %{
+        org_id: org.id,
+        email: email,
+        role: role,
+        token_hash: hash,
+        expires_at: expires_at
+      })
+
+    case Repo.insert(changeset) do
+      {:ok, invite} -> {:ok, {invite, raw}}
+      error -> error
+    end
+  end
+
+  def accept_invite(raw_token, %User{} = user) when is_binary(raw_token) do
+    hash = :crypto.hash(:sha256, raw_token)
+    now = DateTime.utc_now()
+
+    case Repo.one(from i in Invite, where: i.token_hash == ^hash and is_nil(i.accepted_at)) do
+      nil ->
+        {:error, :invalid_token}
+
+      %Invite{} = invite ->
+        if DateTime.compare(invite.expires_at, now) == :lt do
+          {:error, :expired}
+        else
+          Ecto.Multi.new()
+          |> Ecto.Multi.insert(:membership,
+            Membership.changeset(%Membership{}, %{
+              org_id: invite.org_id,
+              user_id: user.id,
+              role: invite.role
+            })
+          )
+          |> Ecto.Multi.update(:invite, Invite.changeset(invite, %{accepted_at: DateTime.truncate(now, :second)}))
+          |> Repo.transaction()
+          |> case do
+            {:ok, %{membership: membership}} -> {:ok, membership}
+            {:error, _, changeset, _} -> {:error, changeset}
+          end
+        end
+    end
   end
 
   ## Token helper
