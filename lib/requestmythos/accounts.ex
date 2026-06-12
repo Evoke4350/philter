@@ -6,7 +6,7 @@ defmodule Requestmythos.Accounts do
   import Ecto.Query, warn: false
   alias Requestmythos.Repo
 
-  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org}
+  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org, Membership}
 
   ## Database getters
 
@@ -287,6 +287,27 @@ defmodule Requestmythos.Accounts do
     %Org{}
     |> Org.changeset(attrs)
     |> Repo.insert()
+  end
+
+  def create_org_with_owner(attrs, %User{} = user) do
+    Ecto.Multi.new()
+    |> Ecto.Multi.insert(:org, Org.changeset(%Org{}, attrs))
+    |> Ecto.Multi.insert(:membership, fn %{org: org} ->
+      Membership.changeset(%Membership{}, %{
+        org_id: org.id,
+        user_id: user.id,
+        role: :owner
+      })
+    end)
+    |> Repo.transaction()
+  end
+
+  def member_role(%Org{} = org, %User{} = user) do
+    Repo.one(
+      from m in Membership,
+        where: m.org_id == ^org.id and m.user_id == ^user.id,
+        select: m.role
+    )
   end
 
   ## Token helper

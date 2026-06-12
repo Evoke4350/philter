@@ -415,4 +415,22 @@ defmodule Requestmythos.AccountsTest do
       assert %{slug: ["has already been taken"]} = errors_on(changeset)
     end
   end
+
+  describe "memberships" do
+    test "create_org_with_owner/2 makes the user an owner" do
+      user = user_fixture()
+      assert {:ok, %{org: org, membership: membership}} =
+               Accounts.create_org_with_owner(%{name: "Acme"}, user)
+      assert membership.role == :owner
+      assert membership.org_id == org.id
+      assert membership.user_id == user.id
+      assert Accounts.member_role(org, user) == :owner
+    end
+
+    test "member_role/2 returns nil for non-members" do
+      user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, user_fixture())
+      assert Accounts.member_role(org, user) == nil
+    end
+  end
 end
