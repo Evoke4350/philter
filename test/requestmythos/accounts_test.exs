@@ -433,4 +433,22 @@ defmodule Requestmythos.AccountsTest do
       assert Accounts.member_role(org, user) == nil
     end
   end
+
+  describe "scope_for/2" do
+    alias Requestmythos.Accounts.Scope
+
+    test "builds a scope with org and role for a member" do
+      user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, user)
+      assert %Scope{user: ^user, org: ^org, role: :owner} = Accounts.scope_for(user, org)
+    end
+
+    test "returns scope with nil org/role when user is not a member" do
+      user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, user_fixture())
+      scope = Accounts.scope_for(user, org)
+      assert scope.org == nil
+      assert scope.role == nil
+    end
+  end
 end

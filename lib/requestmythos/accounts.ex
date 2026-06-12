@@ -6,7 +6,7 @@ defmodule Requestmythos.Accounts do
   import Ecto.Query, warn: false
   alias Requestmythos.Repo
 
-  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org, Membership}
+  alias Requestmythos.Accounts.{User, UserToken, UserNotifier, Org, Membership, Scope}
 
   ## Database getters
 
@@ -308,6 +308,12 @@ defmodule Requestmythos.Accounts do
         where: m.org_id == ^org.id and m.user_id == ^user.id,
         select: m.role
     )
+  end
+
+  def scope_for(%User{} = user, %Org{} = org) do
+    role = member_role(org, user)
+    base = Scope.for_user(user)
+    if role, do: Scope.put_org(base, org, role), else: base
   end
 
   ## Token helper

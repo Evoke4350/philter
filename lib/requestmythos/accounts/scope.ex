@@ -18,7 +18,7 @@ defmodule Requestmythos.Accounts.Scope do
 
   alias Requestmythos.Accounts.User
 
-  defstruct user: nil
+  defstruct user: nil, org: nil, role: nil
 
   @doc """
   Creates a scope for the given user.
@@ -30,4 +30,11 @@ defmodule Requestmythos.Accounts.Scope do
   end
 
   def for_user(nil), do: nil
+
+  @doc """
+  Puts an org and role onto an existing scope.
+  """
+  def put_org(%__MODULE__{} = scope, org, role) do
+    %{scope | org: org, role: role}
+  end
 end
