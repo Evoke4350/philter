@@ -316,6 +316,14 @@ defmodule Requestmythos.Accounts do
     if role, do: Scope.put_org(base, org, role), else: base
   end
 
+  ## Scoped queries
+
+  def list_memberships(%Scope{org: %Org{id: org_id}}) do
+    Repo.all(from m in Membership, where: m.org_id == ^org_id)
+  end
+
+  def list_memberships(%Scope{org: nil}), do: []
+
   ## Invites
 
   @invite_ttl_days 7
