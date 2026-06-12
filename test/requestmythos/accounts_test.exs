@@ -452,12 +452,35 @@ defmodule Requestmythos.AccountsTest do
     end
   end
 
+  describe "orgs – empty slug fallback" do
+    alias Requestmythos.Accounts.Org
+
+    test "unicode-only name produces a non-empty slug" do
+      assert {:ok, %Org{slug: slug}} = Accounts.create_org(%{name: "日本語"})
+      assert slug != ""
+      assert String.length(slug) > 0
+    end
+
+    test "punctuation-only name produces a non-empty slug" do
+      assert {:ok, %Org{slug: slug}} = Accounts.create_org(%{name: "!!!"})
+      assert slug != ""
+      assert String.length(slug) > 0
+    end
+
+    test "two unicode-only names do not collide" do
+      assert {:ok, %Org{slug: slug1}} = Accounts.create_org(%{name: "日本語"})
+      assert {:ok, %Org{slug: slug2}} = Accounts.create_org(%{name: "日本語"})
+      assert slug1 != slug2
+    end
+  end
+
   describe "invites" do
     test "create_invite/3 returns a raw token; only the hash is stored" do
       owner = user_fixture()
       {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, owner)
+      scope = Accounts.scope_for(owner, org)
       assert {:ok, {invite, raw_token}} =
-               Accounts.create_invite(org, "new@example.com", :member)
+               Accounts.create_invite(scope, "new@example.com", :member)
       assert is_binary(raw_token) and byte_size(raw_token) > 20
       assert invite.token_hash != raw_token
       assert invite.email == "new@example.com"
@@ -467,7 +490,8 @@ defmodule Requestmythos.AccountsTest do
     test "accept_invite/2 makes the user a member with the invited role" do
       owner = user_fixture()
       {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, owner)
-      {:ok, {_invite, raw_token}} = Accounts.create_invite(org, "new@example.com", :admin)
+      scope = Accounts.scope_for(owner, org)
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(scope, "new@example.com", :admin)
       user = user_fixture()
       assert {:ok, membership} = Accounts.accept_invite(raw_token, user)
       assert membership.role == :admin
@@ -477,6 +501,53 @@ defmodule Requestmythos.AccountsTest do
     test "accept_invite/2 rejects an unknown token" do
       user = user_fixture()
       assert {:error, :invalid_token} = Accounts.accept_invite("nope", user)
+    end
+
+    test "accept_invite/2 returns :already_member when the user is already a member" do
+      owner = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme Already"}, owner)
+      scope = Accounts.scope_for(owner, org)
+      user = user_fixture()
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(scope, user.email, :member)
+      assert {:ok, _} = Accounts.accept_invite(raw_token, user)
+      # Create a second invite for the same user
+      {:ok, {_invite2, raw_token2}} = Accounts.create_invite(scope, user.email, :member)
+      assert {:error, :already_member} = Accounts.accept_invite(raw_token2, user)
+    end
+
+    test "create_invite/3 with :member scope returns :unauthorized" do
+      owner = user_fixture()
+      member_user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme Authz"}, owner)
+      owner_scope = Accounts.scope_for(owner, org)
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(owner_scope, member_user.email, :member)
+      {:ok, _} = Accounts.accept_invite(raw_token, member_user)
+      member_scope = Accounts.scope_for(member_user, org)
+      assert member_scope.role == :member
+      assert {:error, :unauthorized} = Accounts.create_invite(member_scope, "other@example.com", :member)
+    end
+
+    test "create_invite/3 with :admin scope creating :owner invite returns :unauthorized" do
+      owner = user_fixture()
+      admin_user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme Admin"}, owner)
+      owner_scope = Accounts.scope_for(owner, org)
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(owner_scope, admin_user.email, :admin)
+      {:ok, _} = Accounts.accept_invite(raw_token, admin_user)
+      admin_scope = Accounts.scope_for(admin_user, org)
+      assert admin_scope.role == :admin
+      assert {:error, :unauthorized} = Accounts.create_invite(admin_scope, "target@example.com", :owner)
+    end
+
+    test "create_invite/3 with :admin scope creating :member invite returns ok" do
+      owner = user_fixture()
+      admin_user = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme Admin2"}, owner)
+      owner_scope = Accounts.scope_for(owner, org)
+      {:ok, {_invite, raw_token}} = Accounts.create_invite(owner_scope, admin_user.email, :admin)
+      {:ok, _} = Accounts.accept_invite(raw_token, admin_user)
+      admin_scope = Accounts.scope_for(admin_user, org)
+      assert {:ok, {_invite, _raw}} = Accounts.create_invite(admin_scope, "newmember@example.com", :member)
     end
   end
 end

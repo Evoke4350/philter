@@ -15,6 +15,7 @@ defmodule Requestmythos.Accounts.Org do
     |> validate_required([:name])
     |> validate_length(:name, max: 160)
     |> put_slug()
+    |> validate_required(:slug)
     |> unique_constraint(:slug)
   end
 
@@ -26,10 +27,20 @@ defmodule Requestmythos.Accounts.Org do
   end
 
   defp slugify(name) do
-    name
-    |> String.downcase()
-    |> String.replace(~r/[^a-z0-9\s-]/u, "")
-    |> String.replace(~r/[\s-]+/, "-")
-    |> String.trim("-")
+    slug =
+      name
+      |> String.downcase()
+      |> String.replace(~r/[^a-z0-9\s-]/u, "")
+      |> String.replace(~r/[\s-]+/, "-")
+      |> String.trim("-")
+
+    if slug == "" do
+      "org-" <>
+        (:crypto.strong_rand_bytes(4)
+         |> Base.url_encode64(padding: false)
+         |> String.downcase())
+    else
+      slug
+    end
   end
 end

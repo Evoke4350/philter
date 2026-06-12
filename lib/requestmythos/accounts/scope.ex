@@ -16,7 +16,10 @@ defmodule Requestmythos.Accounts.Scope do
   growing application requirements.
   """
 
-  alias Requestmythos.Accounts.User
+  alias Requestmythos.Accounts.{User, Org}
+
+  @type role :: :owner | :admin | :member
+  @type t :: %__MODULE__{user: User.t() | nil, org: Org.t() | nil, role: role() | nil}
 
   defstruct user: nil, org: nil, role: nil
 

@@ -283,12 +283,16 @@ defmodule Requestmythos.Accounts do
 
   ## Orgs
 
+  @spec create_org(map()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
   def create_org(attrs) do
     %Org{}
     |> Org.changeset(attrs)
     |> Repo.insert()
   end
 
+  @spec create_org_with_owner(map(), User.t()) ::
+          {:ok, %{org: Org.t(), membership: Membership.t()}}
+          | {:error, atom(), Ecto.Changeset.t(), map()}
   def create_org_with_owner(attrs, %User{} = user) do
     Ecto.Multi.new()
     |> Ecto.Multi.insert(:org, Org.changeset(%Org{}, attrs))
@@ -302,6 +306,7 @@ defmodule Requestmythos.Accounts do
     |> Repo.transaction()
   end
 
+  @spec member_role(Org.t(), User.t()) :: :owner | :admin | :member | nil
   def member_role(%Org{} = org, %User{} = user) do
     Repo.one(
       from m in Membership,
@@ -310,14 +315,27 @@ defmodule Requestmythos.Accounts do
     )
   end
 
+  @spec scope_for(User.t(), Org.t()) :: Scope.t()
   def scope_for(%User{} = user, %Org{} = org) do
     role = member_role(org, user)
     base = Scope.for_user(user)
     if role, do: Scope.put_org(base, org, role), else: base
   end
 
+  @spec get_org_by_slug(String.t()) :: Org.t() | nil
   def get_org_by_slug(slug), do: Repo.get_by(Org, slug: slug)
 
+  @spec get_member_org_by_slug(User.t(), String.t()) :: Org.t() | nil
+  def get_member_org_by_slug(%User{} = user, slug) do
+    Repo.one(
+      from o in Org,
+        join: m in Membership,
+        on: m.org_id == o.id and m.user_id == ^user.id,
+        where: o.slug == ^slug
+    )
+  end
+
+  @spec member_role_by_slug(String.t(), User.t()) :: :owner | :admin | :member | nil
   def member_role_by_slug(slug, %User{} = user) do
     case get_org_by_slug(slug) do
       nil -> nil
@@ -327,6 +345,7 @@ defmodule Requestmythos.Accounts do
 
   ## Scoped queries
 
+  @spec list_memberships(Scope.t()) :: [Membership.t()]
   def list_memberships(%Scope{org: %Org{id: org_id}}) do
     Repo.all(from m in Membership, where: m.org_id == ^org_id)
   end
@@ -337,26 +356,54 @@ defmodule Requestmythos.Accounts do
 
   @invite_ttl_days 7
 
-  def create_invite(%Org{} = org, email, role) when role in [:owner, :admin, :member] do
-    raw = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
-    hash = :crypto.hash(:sha256, raw)
-    expires_at = DateTime.utc_now() |> DateTime.add(@invite_ttl_days * 86_400, :second) |> DateTime.truncate(:second)
+  @spec create_invite(Scope.t(), String.t(), :owner | :admin | :member) ::
+          {:ok, {Invite.t(), String.t()}} | {:error, :unauthorized} | {:error, Ecto.Changeset.t()}
+  def create_invite(%Scope{org: %Org{} = org, role: inviter_role}, email, role)
+      when role in [:owner, :admin, :member] do
+    cond do
+      inviter_role not in [:owner, :admin] ->
+        {:error, :unauthorized}
 
-    changeset =
-      Invite.changeset(%Invite{}, %{
-        org_id: org.id,
-        email: email,
-        role: role,
-        token_hash: hash,
-        expires_at: expires_at
-      })
+      role == :owner and inviter_role != :owner ->
+        {:error, :unauthorized}
 
-    case Repo.insert(changeset) do
-      {:ok, invite} -> {:ok, {invite, raw}}
-      error -> error
+      true ->
+        raw = :crypto.strong_rand_bytes(32) |> Base.url_encode64(padding: false)
+        hash = :crypto.hash(:sha256, raw)
+
+        expires_at =
+          DateTime.utc_now()
+          |> DateTime.add(@invite_ttl_days * 86_400, :second)
+          |> DateTime.truncate(:second)
+
+        changeset =
+          Invite.changeset(%Invite{}, %{
+            org_id: org.id,
+            email: email,
+            role: role,
+            token_hash: hash,
+            expires_at: expires_at
+          })
+
+        case Repo.insert(changeset) do
+          {:ok, invite} -> {:ok, {invite, raw}}
+          error -> error
+        end
     end
   end
 
+  # BEARER-TOKEN NOTE: the invite token is a bearer capability — the stored
+  # `email` field is NOT enforced against the accepting user. This is intentional:
+  # it allows forwarding invites without re-issuing them. Expiry and the
+  # `accepted_at` guard are checked at the application level (low-risk TOCTOU);
+  # the memberships unique index on (org_id, user_id) is the backstop that
+  # prevents a user from being added twice regardless of race conditions.
+  @spec accept_invite(String.t(), User.t()) ::
+          {:ok, Membership.t()}
+          | {:error, :invalid_token}
+          | {:error, :expired}
+          | {:error, :already_member}
+          | {:error, Ecto.Changeset.t()}
   def accept_invite(raw_token, %User{} = user) when is_binary(raw_token) do
     hash = :crypto.hash(:sha256, raw_token)
     now = DateTime.utc_now()
@@ -380,11 +427,27 @@ defmodule Requestmythos.Accounts do
           |> Ecto.Multi.update(:invite, Invite.changeset(invite, %{accepted_at: DateTime.truncate(now, :second)}))
           |> Repo.transaction()
           |> case do
-            {:ok, %{membership: membership}} -> {:ok, membership}
-            {:error, _, changeset, _} -> {:error, changeset}
+            {:ok, %{membership: membership}} ->
+              {:ok, membership}
+
+            {:error, :membership, changeset, _} ->
+              if unique_constraint_error?(changeset, [:org_id, :user_id]) do
+                {:error, :already_member}
+              else
+                {:error, changeset}
+              end
+
+            {:error, _, changeset, _} ->
+              {:error, changeset}
           end
         end
     end
+  end
+
+  defp unique_constraint_error?(changeset, fields) do
+    Enum.any?(changeset.errors, fn {field, {_msg, opts}} ->
+      field in fields and Keyword.get(opts, :constraint) == :unique
+    end)
   end
 
   ## Token helper

@@ -2,6 +2,7 @@ defmodule Requestmythos.TenantIsolationTest do
   use Requestmythos.DataCase, async: true
 
   alias Requestmythos.Accounts
+  alias Requestmythos.Accounts.Scope
   import Requestmythos.AccountsFixtures
 
   test "list_memberships/1 only returns the scope's org members" do
@@ -21,4 +22,13 @@ defmodule Requestmythos.TenantIsolationTest do
     refute owner_b.id in ids_a
     refute owner_a.id in ids_b
   end
+
+  test "list_memberships/1 with a scope with nil org returns []" do
+    user = user_fixture()
+    scope = %Scope{user: user, org: nil, role: nil}
+    assert Accounts.list_memberships(scope) == []
+  end
+
+  # Cross-org show denial is covered by the controller test in
+  # RequestmythosWeb.OrgControllerTest ("GET /orgs/:slug returns 404 for a non-member").
 end

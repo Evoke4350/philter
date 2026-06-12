@@ -20,7 +20,11 @@ defmodule RequestmythosWeb.OrgController do
   end
 
   def show(conn, %{"slug" => slug}) do
-    org = Accounts.get_org_by_slug(slug)
-    render(conn, :show, org: org)
+    user = conn.assigns.current_scope.user
+
+    case Accounts.get_member_org_by_slug(user, slug) do
+      nil -> raise Ecto.NoResultsError, queryable: Requestmythos.Accounts.Org
+      org -> render(conn, :show, org: org)
+    end
   end
 end
