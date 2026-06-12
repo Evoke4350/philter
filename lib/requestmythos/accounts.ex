@@ -316,6 +316,15 @@ defmodule Requestmythos.Accounts do
     if role, do: Scope.put_org(base, org, role), else: base
   end
 
+  def get_org_by_slug(slug), do: Repo.get_by(Org, slug: slug)
+
+  def member_role_by_slug(slug, %User{} = user) do
+    case get_org_by_slug(slug) do
+      nil -> nil
+      org -> member_role(org, user)
+    end
+  end
+
   ## Scoped queries
 
   def list_memberships(%Scope{org: %Org{id: org_id}}) do

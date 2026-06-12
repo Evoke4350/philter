@@ -57,6 +57,9 @@ defmodule RequestmythosWeb.Router do
     end
 
     post "/users/update-password", UserSessionController, :update_password
+
+    post "/orgs", OrgController, :create
+    get "/orgs/:slug", OrgController, :show
   end
 
   scope "/", RequestmythosWeb do
