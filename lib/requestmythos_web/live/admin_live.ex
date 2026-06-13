@@ -103,6 +103,16 @@ defmodule RequestmythosWeb.AdminLive do
   end
 
   @impl true
+  def handle_event("toggle_context_compression", _params, socket) do
+    if socket.assigns.scope.role in [:owner, :admin] do
+      {:ok, org} = Accounts.set_context_compression(socket.assigns.org, !socket.assigns.org.context_compression)
+      {:noreply, socket |> assign(org: org) |> put_flash(:info, "Context compression #{if org.context_compression, do: "enabled", else: "disabled"}")}
+    else
+      {:noreply, put_flash(socket, :error, "Admin access required")}
+    end
+  end
+
+  @impl true
   def handle_event("set_budget", %{"org" => %{"weekly_budget" => v}}, socket) do
     if socket.assigns.scope.role not in [:owner, :admin] do
       {:noreply, put_flash(socket, :error, "Admin access required")}
@@ -196,6 +206,18 @@ defmodule RequestmythosWeb.AdminLive do
         <span class="text-sm">Status: <strong>{if @org.cache_optimization, do: "Enabled", else: "Disabled"}</strong></span>
         <button phx-click="toggle_cache_optimization" class="btn btn-sm btn-outline">
           {if @org.cache_optimization, do: "Disable", else: "Enable"}
+        </button>
+      </div>
+
+      <h2 class="text-lg font-semibold mt-6">Context compression</h2>
+      <p class="text-sm text-base-content/70 mt-1">
+        Compress large tool outputs before they reach Claude (fewer input tokens, lower spend).
+        Originals are recoverable via an injected retrieve tool on non-streaming requests.
+      </p>
+      <div class="mt-2 flex items-center gap-4">
+        <span class="text-sm">Status: <strong>{if @org.context_compression, do: "Enabled", else: "Disabled"}</strong></span>
+        <button phx-click="toggle_context_compression" class="btn btn-sm btn-outline">
+          {if @org.context_compression, do: "Disable", else: "Enable"}
         </button>
       </div>
 
