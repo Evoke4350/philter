@@ -68,7 +68,8 @@ defmodule Requestmythos.MixProject do
       {:dns_cluster, "~> 0.2.0"},
       {:bandit, "~> 1.5"},
       {:cloak, "~> 1.1"},
-      {:cloak_ecto, "~> 1.3"}
+      {:cloak_ecto, "~> 1.3"},
+      {:bypass, "~> 2.1", only: :test}
     ]
   end
 

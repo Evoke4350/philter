@@ -17,6 +17,18 @@ defmodule RequestmythosWeb.Router do
     plug :accepts, ["json"]
   end
 
+  # Proxy API: no browser/CSRF plugs; ProxyAuth handles authentication.
+  pipeline :proxy_api do
+    plug :accepts, ["json"]
+    plug RequestmythosWeb.Plugs.ProxyAuth
+  end
+
+  scope "/proxy", RequestmythosWeb do
+    pipe_through :proxy_api
+
+    post "/v1/messages", ProxyController, :messages
+  end
+
   scope "/", RequestmythosWeb do
     pipe_through :browser
 
