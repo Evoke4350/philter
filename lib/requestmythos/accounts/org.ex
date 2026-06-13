@@ -7,6 +7,7 @@ defmodule Requestmythos.Accounts.Org do
     field :slug, :string
     field :weekly_budget, :decimal, default: Decimal.new(0)
     field :cache_optimization, :boolean, default: false
+    field :context_compression, :boolean, default: false
     timestamps(type: :utc_datetime)
   end
 
@@ -30,6 +31,10 @@ defmodule Requestmythos.Accounts.Org do
 
   def cache_optimization_changeset(org, attrs) do
     cast(org, attrs, [:cache_optimization])
+  end
+
+  def context_compression_changeset(org, attrs) do
+    cast(org, attrs, [:context_compression])
   end
 
   defp put_slug(changeset) do

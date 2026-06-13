@@ -559,4 +559,16 @@ defmodule Requestmythos.AccountsTest do
       assert org2.cache_optimization == true
     end
   end
+
+  describe "context_compression flag" do
+    alias Requestmythos.Accounts
+    import Requestmythos.AccountsFixtures
+
+    test "defaults false, toggles" do
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, user_fixture())
+      assert org.context_compression == false
+      assert {:ok, org2} = Accounts.set_context_compression(org, true)
+      assert org2.context_compression == true
+    end
+  end
 end
