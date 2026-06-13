@@ -3,8 +3,11 @@ defmodule Requestmythos.Requests do
   import Ecto.Query
   alias Requestmythos.Repo
   alias Requestmythos.Accounts.Scope
+  alias Requestmythos.Accounts
   alias Requestmythos.Requests.UsageRequest
   alias Requestmythos.Requests.Vote
+  alias Requestmythos.Budget
+  alias Requestmythos.Catalog
 
   @spec create_request(Scope.t(), map()) :: {:ok, UsageRequest.t()} | {:error, Ecto.Changeset.t()}
   def create_request(%Scope{org: org, user: user}, attrs) when not is_nil(org) do
@@ -46,4 +49,42 @@ defmodule Requestmythos.Requests do
 
     %{up: Map.get(rows, :up, 0), down: Map.get(rows, :down, 0)}
   end
+
+  @spec approve_request(Scope.t(), UsageRequest.t(), map()) ::
+          {:ok, %{request: UsageRequest.t(), allocation: Requestmythos.Budget.Allocation.t()}}
+          | {:error, :unauthorized | :insufficient_pool | Ecto.Changeset.t()}
+  def approve_request(%Scope{role: role} = scope, %UsageRequest{} = req, %{granted_amount: amount, expires_at: expires_at, today: today}) do
+    if role in [:owner, :admin] do
+      Repo.transaction(fn ->
+        model = Catalog.get_model!(req.model_id)
+        requester = Accounts.get_user!(req.requester_id)
+
+        case Budget.allocate(%{org: scope.org, user: requester, model: model, amount: amount, today: today, request_id: req.id, expires_at: expires_at}) do
+          {:ok, alloc} ->
+            {:ok, req2} =
+              req
+              |> Ecto.Changeset.change(status: :approved, granted_amount: amount, decided_by_id: scope.user.id, expires_at: expires_at)
+              |> Repo.update()
+
+            %{request: req2, allocation: alloc}
+
+          {:error, reason} ->
+            Repo.rollback(reason)
+        end
+      end)
+    else
+      {:error, :unauthorized}
+    end
+  end
+
+  @spec deny_request(Scope.t(), UsageRequest.t(), String.t() | nil) ::
+          {:ok, UsageRequest.t()} | {:error, :unauthorized | Ecto.Changeset.t()}
+  def deny_request(%Scope{role: role, user: user}, %UsageRequest{} = req, _reason)
+      when role in [:owner, :admin] do
+    req
+    |> Ecto.Changeset.change(status: :denied, decided_by_id: user.id)
+    |> Repo.update()
+  end
+
+  def deny_request(%Scope{}, _req, _reason), do: {:error, :unauthorized}
 end

@@ -1,7 +1,7 @@
 defmodule Requestmythos.RequestsTest do
   use Requestmythos.DataCase, async: true
 
-  alias Requestmythos.{Requests, Accounts, Catalog}
+  alias Requestmythos.{Requests, Accounts, Catalog, Repo}
   import Requestmythos.AccountsFixtures
 
   setup do
@@ -34,6 +34,48 @@ defmodule Requestmythos.RequestsTest do
     other_scope = Accounts.scope_for(other_owner, other_org)
     assert Requests.list_requests(scope) |> length() == 1
     assert Requests.list_requests(other_scope) == []
+  end
+
+  describe "approval" do
+    alias Requestmythos.{Requests, Budget, Accounts, Catalog}
+    import Requestmythos.AccountsFixtures
+
+    setup do
+      owner = user_fixture()
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "ApprovalOrg-#{System.unique_integer([:positive])}"}, owner)
+      {:ok, org} = Accounts.set_weekly_budget(org, Decimal.new("500"))
+      {:ok, model} = Catalog.upsert_model(%{slug: "f5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+      member = user_fixture()
+      Repo.insert!(%Accounts.Membership{org_id: org.id, user_id: member.id, role: :member})
+      owner_scope = Accounts.scope_for(owner, org)
+      member_scope = Accounts.scope_for(member, org)
+      {:ok, req} = Requests.create_request(member_scope, %{model_id: model.id, requested_amount: Decimal.new("200"), justification: "need it for audit work"})
+      %{org: org, owner_scope: owner_scope, member_scope: member_scope, req: req, today: ~D[2026-06-13]}
+    end
+
+    test "approve_request mints an allocation and draws the pool", %{owner_scope: s, req: req, org: org, today: today} do
+      assert {:ok, %{request: req2, allocation: alloc}} =
+               Requests.approve_request(s, req, %{granted_amount: Decimal.new("150"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+      assert req2.status == :approved
+      assert Decimal.equal?(req2.granted_amount, Decimal.new("150"))
+      assert req2.decided_by_id == s.user.id
+      assert Decimal.equal?(alloc.granted_amount, Decimal.new("150"))
+      assert Decimal.equal?(Budget.pool_remaining(org, today), Decimal.new("350"))
+    end
+
+    test "a member cannot approve", %{member_scope: s, req: req, today: today} do
+      assert {:error, :unauthorized} = Requests.approve_request(s, req, %{granted_amount: Decimal.new("150"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+    end
+
+    test "approval over the pool fails and leaves the request pending", %{owner_scope: s, req: req, today: today} do
+      assert {:error, :insufficient_pool} = Requests.approve_request(s, req, %{granted_amount: Decimal.new("600"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+      assert Requests.get_request(s, req.id).status == :pending
+    end
+
+    test "deny_request marks it denied", %{owner_scope: s, req: req} do
+      assert {:ok, req2} = Requests.deny_request(s, req, "out of scope this week")
+      assert req2.status == :denied
+    end
   end
 
   describe "votes" do

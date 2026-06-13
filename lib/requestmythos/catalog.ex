@@ -19,6 +19,9 @@ defmodule Requestmythos.Catalog do
   @spec get_model_by_slug(String.t()) :: Model.t() | nil
   def get_model_by_slug(slug), do: Repo.get_by(Model, slug: slug)
 
+  @spec get_model!(integer()) :: Model.t()
+  def get_model!(id), do: Repo.get!(Model, id)
+
   @spec list_active_models() :: [Model.t()]
   def list_active_models, do: Repo.all(from m in Model, where: m.active == true, order_by: m.name)
 
