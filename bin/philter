@@ -1,0 +1,38 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+PHILTER_URL="${PHILTER_URL:-}"
+[ -n "$PHILTER_URL" ] || PHILTER_URL="http://localhost:4000"
+
+cmd="${1:-help}"
+
+case "$cmd" in
+  wrap)
+    shift
+    if [ "$#" -lt 1 ]; then
+      echo "usage: philter wrap <command> [args...]" >&2
+      exit 2
+    fi
+    export ANTHROPIC_BASE_URL="${PHILTER_URL%/}/passthrough"
+    exec "$@"
+    ;;
+  help|-h|--help)
+    cat >&2 <<'EOF'
+philter — route an agent through a philter passthrough proxy
+
+  philter wrap <command> [args...]
+      Run <command> with ANTHROPIC_BASE_URL pointed at $PHILTER_URL/passthrough.
+      Your agent keeps its own auth (OAuth/API key) — philter only redirects the base URL.
+
+Environment:
+  PHILTER_URL   philter base URL (default: http://localhost:4000)
+
+Example:
+  PHILTER_URL=http://localhost:4000 philter wrap claude
+EOF
+    ;;
+  *)
+    echo "philter: unknown command '$cmd' (try 'philter help')" >&2
+    exit 2
+    ;;
+esac
