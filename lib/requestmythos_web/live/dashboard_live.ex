@@ -1,6 +1,6 @@
 defmodule RequestmythosWeb.DashboardLive do
   use RequestmythosWeb, :live_view
-  alias Requestmythos.{Requests, Budget, Catalog}
+  alias Requestmythos.{Requests, Budget, Catalog, ProxyTokens}
 
   @impl true
   def mount(_params, _session, socket) do
@@ -15,7 +15,9 @@ defmodule RequestmythosWeb.DashboardLive do
        allocations: Budget.list_user_allocations(scope),
        pool_remaining: Budget.pool_remaining(scope.org, today),
        models: Catalog.list_active_models(),
-       form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request)
+       form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request),
+       issued_token: nil,
+       issued_for: nil
      )}
   end
 
@@ -44,6 +46,25 @@ defmodule RequestmythosWeb.DashboardLive do
   end
 
   @impl true
+  def handle_event("issue_token", %{"id" => id}, socket) do
+    id = String.to_integer(id)
+
+    case Enum.find(socket.assigns.allocations, fn a -> a.id == id end) do
+      nil ->
+        {:noreply, put_flash(socket, :error, "Allocation not found")}
+
+      alloc ->
+        case ProxyTokens.issue(alloc) do
+          {:ok, {_token, raw}} ->
+            {:noreply, assign(socket, issued_token: raw, issued_for: id)}
+
+          {:error, _} ->
+            {:noreply, put_flash(socket, :error, "Failed to issue token")}
+        end
+    end
+  end
+
+  @impl true
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} current_scope={@current_scope}>
@@ -53,6 +74,7 @@ defmodule RequestmythosWeb.DashboardLive do
       <nav class="flex gap-4 mt-2">
         <.link navigate={~p"/orgs/#{@org.slug}/requests"}>Requests</.link>
         <.link :if={@role in [:owner, :admin]} navigate={~p"/orgs/#{@org.slug}/admin"}>Admin</.link>
+        <.link navigate={~p"/orgs/#{@org.slug}/usage"}>Usage</.link>
       </nav>
 
       <h2 class="text-lg font-semibold mt-6">Submit a usage request</h2>
@@ -83,7 +105,25 @@ defmodule RequestmythosWeb.DashboardLive do
         <:col :let={a} label="Granted">{a.granted_amount}</:col>
         <:col :let={a} label="Remaining">{Budget.allocation_remaining(a)}</:col>
         <:col :let={a} label="Status">{a.status}</:col>
+        <:action :let={a}>
+          <button
+            :if={a.status == :active}
+            phx-click="issue_token"
+            phx-value-id={a.id}
+            class="btn btn-sm btn-outline"
+          >
+            Issue proxy token
+          </button>
+        </:action>
       </.table>
+
+      <div :if={@issued_token} class="mt-6 p-4 border border-warning rounded">
+        <p class="font-semibold text-warning">Your proxy token (shown once — copy it now):</p>
+        <pre class="mt-2 text-sm font-mono break-all">{@issued_token}</pre>
+        <p class="mt-4 font-semibold">Set up snippet:</p>
+        <pre class="mt-1 text-sm font-mono"><code>ANTHROPIC_BASE_URL={RequestmythosWeb.Endpoint.url() <> "/proxy"}</code>
+          <code>ANTHROPIC_API_KEY={@issued_token}</code></pre>
+      </div>
     </Layouts.app>
     """
   end

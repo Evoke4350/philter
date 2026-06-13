@@ -1,8 +1,7 @@
 defmodule RequestmythosWeb.DashboardLiveTest do
   use RequestmythosWeb.ConnCase, async: true
   import Phoenix.LiveViewTest
-  import Requestmythos.AccountsFixtures
-  alias Requestmythos.{Accounts, Catalog}
+  alias Requestmythos.{Accounts, Catalog, Budget}
 
   setup :register_and_log_in_user
 
@@ -21,5 +20,17 @@ defmodule RequestmythosWeb.DashboardLiveTest do
 
     assert html =~ "Need Fable 5 for the audit work"
     assert html =~ "pending"
+  end
+
+  test "issuing a token for an active allocation shows it once with the base URL", %{conn: conn, org: org, user: user} do
+    {:ok, model} = Catalog.upsert_model(%{slug: "f5b", name: "F5b", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+    {:ok, org2} = Accounts.set_weekly_budget(org, Decimal.new("500"))
+    {:ok, alloc} = Budget.allocate(%{org: org2, user: user, model: model, amount: Decimal.new("100"), today: Date.utc_today(), request_id: nil, expires_at: ~U[2026-12-31 00:00:00Z]})
+
+    {:ok, lv, _html} = live(conn, ~p"/orgs/#{org.slug}")
+    html = lv |> element("button[phx-click='issue_token'][phx-value-id='#{alloc.id}']") |> render_click()
+
+    assert html =~ "rmp_"               # the one-time token
+    assert html =~ "/proxy"             # base URL hint
   end
 end
