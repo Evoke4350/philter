@@ -72,7 +72,18 @@ defmodule RequestmythosWeb.Router do
     post "/users/update-password", UserSessionController, :update_password
 
     post "/orgs", OrgController, :create
-    get "/orgs/:slug", OrgController, :show
+  end
+
+  scope "/", RequestmythosWeb do
+    pipe_through [:browser, :require_authenticated_user]
+
+    live_session :org,
+      on_mount: [{RequestmythosWeb.UserAuth, :require_authenticated}, {RequestmythosWeb.OrgScope, :default}] do
+      live "/orgs/:slug", DashboardLive, :index
+      live "/orgs/:slug/requests", RequestsLive, :index
+      live "/orgs/:slug/admin", AdminLive, :index
+      live "/orgs/:slug/usage", UsageLive, :index
+    end
   end
 
   scope "/", RequestmythosWeb do

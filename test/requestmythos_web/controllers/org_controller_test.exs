@@ -11,19 +11,19 @@ defmodule RequestmythosWeb.OrgControllerTest do
     assert Requestmythos.Accounts.member_role_by_slug("acme", user) == :owner
   end
 
-  test "GET /orgs/:slug shows the org name", %{conn: conn, user: user} do
+  test "GET /orgs/:slug (LiveView) shows the org name for a member", %{conn: conn, user: user} do
+    import Phoenix.LiveViewTest
     {:ok, %{org: org}} = Requestmythos.Accounts.create_org_with_owner(%{name: "Show Me"}, user)
-    conn = get(conn, ~p"/orgs/#{org.slug}")
-    assert html_response(conn, 200) =~ "Show Me"
+    {:ok, _lv, html} = live(conn, ~p"/orgs/#{org.slug}")
+    assert html =~ "Show Me"
   end
 
-  test "GET /orgs/:slug returns 404 for a non-member", %{conn: conn} do
+  test "GET /orgs/:slug (LiveView) redirects non-member", %{conn: conn} do
+    import Phoenix.LiveViewTest
     other_user = user_fixture()
     {:ok, %{org: other_org}} =
       Requestmythos.Accounts.create_org_with_owner(%{name: "Other Org"}, other_user)
 
-    assert_error_sent 404, fn ->
-      get(conn, ~p"/orgs/#{other_org.slug}")
-    end
+    assert {:error, {:live_redirect, _}} = live(conn, ~p"/orgs/#{other_org.slug}")
   end
 end

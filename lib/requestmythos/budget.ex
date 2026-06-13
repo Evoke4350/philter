@@ -187,6 +187,38 @@ defmodule Requestmythos.Budget do
     end
   end
 
+  @spec list_user_allocations(Requestmythos.Accounts.Scope.t()) :: [Allocation.t()]
+  def list_user_allocations(%Requestmythos.Accounts.Scope{org: %{id: org_id}, user: %{id: user_id}}) do
+    Repo.all(
+      from a in Allocation,
+        where: a.org_id == ^org_id and a.user_id == ^user_id,
+        order_by: [desc: a.inserted_at],
+        preload: [:model]
+    )
+  end
+
+  @spec list_ledger_entries(Requestmythos.Accounts.Scope.t()) :: [LedgerEntry.t()]
+  def list_ledger_entries(%Requestmythos.Accounts.Scope{org: %{id: org_id}}) do
+    Repo.all(
+      from e in LedgerEntry,
+        where: e.org_id == ^org_id,
+        order_by: [desc: e.inserted_at],
+        limit: 200
+    )
+  end
+
+  @spec list_user_ledger_entries(Requestmythos.Accounts.Scope.t()) :: [LedgerEntry.t()]
+  def list_user_ledger_entries(%Requestmythos.Accounts.Scope{org: %{id: org_id}, user: %{id: user_id}}) do
+    Repo.all(
+      from e in LedgerEntry,
+        join: a in Allocation,
+        on: e.allocation_id == a.id,
+        where: a.org_id == ^org_id and a.user_id == ^user_id,
+        order_by: [desc: e.inserted_at],
+        limit: 200
+    )
+  end
+
   @spec expire_allocations(DateTime.t()) :: non_neg_integer()
   def expire_allocations(%DateTime{} = now) do
     {count, _} =
