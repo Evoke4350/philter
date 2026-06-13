@@ -1,0 +1,85 @@
+defmodule RequestmythosWeb.DashboardLive do
+  use RequestmythosWeb, :live_view
+  alias Requestmythos.{Requests, Budget, Catalog}
+
+  @impl true
+  def mount(_params, _session, socket) do
+    scope = socket.assigns.scope
+    today = Date.utc_today()
+
+    {:ok,
+     assign(socket,
+       org: scope.org,
+       role: scope.role,
+       requests: Requests.list_requests(scope),
+       allocations: Budget.list_user_allocations(scope),
+       pool_remaining: Budget.pool_remaining(scope.org, today),
+       models: Catalog.list_active_models(),
+       form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request)
+     )}
+  end
+
+  @impl true
+  def handle_event("create_request", %{"request" => params}, socket) do
+    scope = socket.assigns.scope
+
+    attrs = %{
+      model_id: String.to_integer(params["model_id"]),
+      requested_amount: Decimal.new(params["requested_amount"]),
+      justification: params["justification"]
+    }
+
+    case Requests.create_request(scope, attrs) do
+      {:ok, _req} ->
+        {:noreply,
+         socket
+         |> assign(
+           requests: Requests.list_requests(scope),
+           form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request)
+         )}
+
+      {:error, cs} ->
+        {:noreply, assign(socket, form: to_form(cs, as: :request))}
+    end
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <Layouts.app flash={@flash} current_scope={@current_scope}>
+      <.header>{@org.name} — dashboard</.header>
+      <p>Weekly pool remaining: ${@pool_remaining}</p>
+
+      <h2 class="text-lg font-semibold mt-6">Submit a usage request</h2>
+      <.form for={@form} id="request-form" phx-submit="create_request">
+        <.input
+          field={@form[:model_id]}
+          type="select"
+          label="Model"
+          options={Enum.map(@models, &{&1.name, &1.id})}
+          prompt="Select a model"
+        />
+        <.input field={@form[:requested_amount]} type="number" label="Requested amount ($)" step="0.01" min="0.01" />
+        <.input field={@form[:justification]} type="textarea" label="Justification" />
+        <button type="submit" class="btn btn-primary">Submit request</button>
+      </.form>
+
+      <h2 class="text-lg font-semibold mt-6">My requests</h2>
+      <.table id="requests-table" rows={@requests}>
+        <:col :let={r} label="Model">{r.model_id}</:col>
+        <:col :let={r} label="Amount">{r.requested_amount}</:col>
+        <:col :let={r} label="Status">{r.status}</:col>
+        <:col :let={r} label="Justification">{r.justification}</:col>
+      </.table>
+
+      <h2 class="text-lg font-semibold mt-6">My allocations</h2>
+      <.table id="allocations-table" rows={@allocations}>
+        <:col :let={a} label="Model">{a.model && a.model.name}</:col>
+        <:col :let={a} label="Granted">{a.granted_amount}</:col>
+        <:col :let={a} label="Remaining">{Budget.allocation_remaining(a)}</:col>
+        <:col :let={a} label="Status">{a.status}</:col>
+      </.table>
+    </Layouts.app>
+    """
+  end
+end
