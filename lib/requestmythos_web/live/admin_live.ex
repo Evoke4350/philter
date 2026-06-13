@@ -93,6 +93,16 @@ defmodule RequestmythosWeb.AdminLive do
   end
 
   @impl true
+  def handle_event("toggle_cache_optimization", _params, socket) do
+    if socket.assigns.scope.role in [:owner, :admin] do
+      {:ok, org} = Accounts.set_cache_optimization(socket.assigns.org, !socket.assigns.org.cache_optimization)
+      {:noreply, socket |> assign(org: org) |> put_flash(:info, "Cache optimization #{if org.cache_optimization, do: "enabled", else: "disabled"}")}
+    else
+      {:noreply, put_flash(socket, :error, "Admin access required")}
+    end
+  end
+
+  @impl true
   def handle_event("set_budget", %{"org" => %{"weekly_budget" => v}}, socket) do
     if socket.assigns.scope.role not in [:owner, :admin] do
       {:noreply, put_flash(socket, :error, "Admin access required")}
@@ -176,6 +186,18 @@ defmodule RequestmythosWeb.AdminLive do
         <.input field={@budget_form[:weekly_budget]} type="number" label="Weekly budget ($)" step="0.01" min="0" />
         <.button>Update budget</.button>
       </.form>
+
+      <h2 class="text-lg font-semibold mt-6">Cache optimization</h2>
+      <p class="text-sm text-base-content/70 mt-1">
+        Injects prompt-cache breakpoints on tools + system prompt (90% input-cache discount on cache hits).
+        Stretches your weekly budget on repeated agent loops.
+      </p>
+      <div class="mt-2 flex items-center gap-4">
+        <span class="text-sm">Status: <strong>{if @org.cache_optimization, do: "Enabled", else: "Disabled"}</strong></span>
+        <button phx-click="toggle_cache_optimization" class="btn btn-sm btn-outline">
+          {if @org.cache_optimization, do: "Disable", else: "Enable"}
+        </button>
+      </div>
 
       <h2 class="text-lg font-semibold mt-6">Members</h2>
       <.table id="members-table" rows={@members}>

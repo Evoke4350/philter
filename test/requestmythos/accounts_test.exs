@@ -550,4 +550,13 @@ defmodule Requestmythos.AccountsTest do
       assert {:ok, {_invite, _raw}} = Accounts.create_invite(admin_scope, "newmember@example.com", :member)
     end
   end
+
+  describe "cache_optimization flag" do
+    test "defaults to false and can be toggled" do
+      {:ok, %{org: org}} = Accounts.create_org_with_owner(%{name: "Acme"}, user_fixture())
+      assert org.cache_optimization == false
+      assert {:ok, org2} = Accounts.set_cache_optimization(org, true)
+      assert org2.cache_optimization == true
+    end
+  end
 end

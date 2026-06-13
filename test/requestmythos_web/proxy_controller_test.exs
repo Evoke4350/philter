@@ -15,7 +15,7 @@ defmodule RequestmythosWeb.ProxyControllerTest do
     {:ok, model} = Catalog.upsert_model(%{slug: "claude-fable-5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
     {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("100"), today: ~D[2026-06-13], request_id: nil, expires_at: ~U[2026-06-30 00:00:00Z]})
     {:ok, {_t, raw}} = ProxyTokens.issue(alloc)
-    %{bypass: bypass, raw: raw, alloc: alloc, model: model}
+    %{bypass: bypass, raw: raw, alloc: alloc, model: model, org: org}
   end
 
   test "401 without a token", %{conn: conn} do
@@ -190,5 +190,37 @@ defmodule RequestmythosWeb.ProxyControllerTest do
       |> post(~p"/proxy/v1/messages", %{"stream" => false})
 
     assert json_response(conn, 403)["error"]["type"] == "model_mismatch"
+  end
+
+  # ── Task 4b: Cache optimizer wiring ────────────────────────────────────────
+
+  test "with cache_optimization on, the forwarded body carries cache_control on system/tools", %{conn: conn, bypass: bypass, raw: raw, org: org} do
+    {:ok, _} = Requestmythos.Accounts.set_cache_optimization(org, true)
+
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      {:ok, body, c} = Plug.Conn.read_body(c)
+      decoded = Jason.decode!(body)
+      assert List.last(decoded["system"])["cache_control"] == %{"type" => "ephemeral"}
+      Plug.Conn.resp(c, 200, ~s({"id":"msg_1","usage":{"input_tokens":10,"output_tokens":20}}))
+    end)
+
+    conn
+    |> put_req_header("x-api-key", raw)
+    |> post(~p"/proxy/v1/messages", %{"model" => "claude-fable-5", "stream" => false, "system" => "You are helpful."})
+
+    # (assertion is inside the Bypass handler)
+  end
+
+  test "with cache_optimization off (default), the forwarded body is unchanged", %{conn: conn, bypass: bypass, raw: raw} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      {:ok, body, c} = Plug.Conn.read_body(c)
+      decoded = Jason.decode!(body)
+      assert decoded["system"] == "You are helpful."   # untouched
+      Plug.Conn.resp(c, 200, ~s({"id":"msg_1","usage":{"input_tokens":10,"output_tokens":20}}))
+    end)
+
+    conn
+    |> put_req_header("x-api-key", raw)
+    |> post(~p"/proxy/v1/messages", %{"model" => "claude-fable-5", "stream" => false, "system" => "You are helpful."})
   end
 end

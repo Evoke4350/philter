@@ -327,6 +327,11 @@ defmodule Requestmythos.Accounts do
     org |> Org.budget_changeset(%{weekly_budget: amount}) |> Repo.update()
   end
 
+  @spec set_cache_optimization(Org.t(), boolean()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
+  def set_cache_optimization(%Org{} = org, enabled) when is_boolean(enabled) do
+    org |> Org.cache_optimization_changeset(%{cache_optimization: enabled}) |> Repo.update()
+  end
+
   @spec get_org!(integer()) :: Org.t()
   def get_org!(id), do: Repo.get!(Org, id)
 
