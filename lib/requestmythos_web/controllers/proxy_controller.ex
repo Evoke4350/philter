@@ -51,7 +51,8 @@ defmodule RequestmythosWeb.ProxyController do
        when is_binary(requested),
        do: requested != allocated
 
-  defp model_mismatch?(_params, _model), do: false
+  # A request with no model field is rejected — tokens are scoped to a specific model.
+  defp model_mismatch?(_params, _model), do: true
 
   defp streaming?(params), do: params["stream"] == true
 

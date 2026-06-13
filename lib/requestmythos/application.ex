@@ -12,7 +12,7 @@ defmodule Requestmythos.Application do
       Requestmythos.Repo,
       Requestmythos.Vault,
       {DNSCluster, query: Application.get_env(:requestmythos, :dns_cluster_query) || :ignore},
-      {Finch, name: Requestmythos.Finch},
+      {Finch, name: Requestmythos.Finch, pools: %{:default => [size: 50, count: 1]}},
       {Phoenix.PubSub, name: Requestmythos.PubSub},
       # Start a worker by calling: Requestmythos.Worker.start_link(arg)
       # {Requestmythos.Worker, arg},

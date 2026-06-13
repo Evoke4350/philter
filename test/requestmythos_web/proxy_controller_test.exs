@@ -147,4 +147,48 @@ defmodule RequestmythosWeb.ProxyControllerTest do
     assert Decimal.compare(fresh.spent_amount, Decimal.new("15")) in [:gt, :eq]
     assert Decimal.compare(fresh.spent_amount, Decimal.new("20")) in [:lt, :eq]
   end
+
+  # ── I1: Upstream status propagation ────────────────────────────────────────
+
+  test "streaming upstream 500 is forwarded to client as 500 and ledger is not billed",
+       %{conn: conn, bypass: bypass, raw: raw, alloc: alloc} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      c = Plug.Conn.put_resp_header(c, "content-type", "text/event-stream")
+      c = Plug.Conn.send_chunked(c, 500)
+
+      {:ok, c} =
+        Plug.Conn.chunk(
+          c,
+          ~s(data: {"type":"error","error":{"type":"api_error","message":"Internal server error"}}\n\n)
+        )
+
+      c
+    end)
+
+    conn =
+      conn
+      |> put_req_header("x-api-key", raw)
+      |> post(~p"/proxy/v1/messages", %{"model" => "claude-fable-5", "stream" => true})
+
+    # Client must see 500, not 200 (I1 fix)
+    assert conn.status == 500
+
+    # No tokens were billed (error payload has no usage events)
+    fresh = Requestmythos.Repo.get!(Budget.Allocation, alloc.id)
+    assert Decimal.equal?(fresh.spent_amount, Decimal.new("0"))
+
+    # Canary: master key must not appear in the streaming response body
+    refute conn.resp_body =~ "sk-ant-MASTER-KEY"
+  end
+
+  # ── N2: Missing model rejected with 403 ────────────────────────────────────
+
+  test "403 when request has no model field", %{conn: conn, raw: raw} do
+    conn =
+      conn
+      |> put_req_header("x-api-key", raw)
+      |> post(~p"/proxy/v1/messages", %{"stream" => false})
+
+    assert json_response(conn, 403)["error"]["type"] == "model_mismatch"
+  end
 end
