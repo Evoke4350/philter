@@ -327,6 +327,9 @@ defmodule Requestmythos.Accounts do
     org |> Org.budget_changeset(%{weekly_budget: amount}) |> Repo.update()
   end
 
+  @spec get_org!(integer()) :: Org.t()
+  def get_org!(id), do: Repo.get!(Org, id)
+
   @spec get_org_by_slug(String.t()) :: Org.t() | nil
   def get_org_by_slug(slug), do: Repo.get_by(Org, slug: slug)
 
