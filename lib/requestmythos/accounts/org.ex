@@ -5,6 +5,7 @@ defmodule Requestmythos.Accounts.Org do
   schema "orgs" do
     field :name, :string
     field :slug, :string
+    field :weekly_budget, :decimal, default: Decimal.new(0)
     timestamps(type: :utc_datetime)
   end
 
@@ -17,6 +18,13 @@ defmodule Requestmythos.Accounts.Org do
     |> put_slug()
     |> validate_required(:slug)
     |> unique_constraint(:slug)
+  end
+
+  def budget_changeset(org, attrs) do
+    org
+    |> cast(attrs, [:weekly_budget])
+    |> validate_required([:weekly_budget])
+    |> validate_number(:weekly_budget, greater_than_or_equal_to: 0)
   end
 
   defp put_slug(changeset) do

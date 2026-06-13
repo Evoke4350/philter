@@ -322,6 +322,11 @@ defmodule Requestmythos.Accounts do
     if role, do: Scope.put_org(base, org, role), else: base
   end
 
+  @spec set_weekly_budget(Org.t(), Decimal.t()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
+  def set_weekly_budget(%Org{} = org, amount) do
+    org |> Org.budget_changeset(%{weekly_budget: amount}) |> Repo.update()
+  end
+
   @spec get_org_by_slug(String.t()) :: Org.t() | nil
   def get_org_by_slug(slug), do: Repo.get_by(Org, slug: slug)
 
