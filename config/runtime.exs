@@ -24,6 +24,25 @@ config :requestmythos, RequestmythosWeb.Endpoint,
   http: [port: String.to_integer(System.get_env("PORT", "4000"))]
 
 if config_env() == :prod do
+  cloak_key =
+    System.get_env("CLOAK_KEY") ||
+      raise """
+      environment variable CLOAK_KEY is missing.
+      Generate with: iex -e ':crypto.strong_rand_bytes(32) |> Base.encode64() |> IO.puts'
+      """
+
+  decoded =
+    Base.decode64!(cloak_key)
+
+  byte_size(decoded) == 32 ||
+    raise "CLOAK_KEY must decode to exactly 32 bytes (got #{byte_size(decoded)}). " <>
+            "Generate a valid key with: iex -e ':crypto.strong_rand_bytes(32) |> Base.encode64() |> IO.puts'"
+
+  config :requestmythos, Requestmythos.Vault,
+    ciphers: [
+      default: {Cloak.Ciphers.AES.GCM, tag: "AES.GCM.V1", key: decoded, iv_length: 12}
+    ]
+
   database_url =
     System.get_env("DATABASE_URL") ||
       raise """
