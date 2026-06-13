@@ -27,39 +27,45 @@ defmodule RequestmythosWeb.AdminLive do
     scope = socket.assigns.scope
     %{"request_id" => id, "approval" => %{"granted_amount" => amt, "expires_at" => exp}} = params
 
-    id = String.to_integer(id)
+    with {id_int, ""} <- Integer.parse(id || ""),
+         false <- (exp == nil or String.trim(exp) == ""),
+         {:ok, naive} <- NaiveDateTime.from_iso8601(exp <> ":00"),
+         {:ok, expires_at} <- DateTime.from_naive(naive, "Etc/UTC"),
+         {_, _} <- Decimal.parse(amt || "") do
+      case Requests.get_request(scope, id_int) do
+        nil ->
+          {:noreply, put_flash(socket, :error, "Request not found")}
 
-    case Requests.get_request(scope, id) do
-      nil ->
-        {:noreply, put_flash(socket, :error, "Request not found")}
+        req ->
+          attrs = %{
+            granted_amount: Decimal.new(amt),
+            expires_at: expires_at,
+            today: Date.utc_today()
+          }
 
-      req ->
-        expires_at =
-          NaiveDateTime.from_iso8601!(exp <> ":00")
-          |> DateTime.from_naive!("Etc/UTC")
+          case Requests.approve_request(scope, req, attrs) do
+            {:ok, _result} ->
+              {:noreply,
+               socket
+               |> put_flash(:info, "Request approved")
+               |> assign(requests: pending_requests(scope))}
 
-        attrs = %{
-          granted_amount: Decimal.new(amt),
-          expires_at: expires_at,
-          today: Date.utc_today()
-        }
+            {:error, :insufficient_pool} ->
+              {:noreply, put_flash(socket, :error, "Insufficient pool budget")}
 
-        case Requests.approve_request(scope, req, attrs) do
-          {:ok, _result} ->
-            {:noreply,
-             socket
-             |> put_flash(:info, "Request approved")
-             |> assign(requests: pending_requests(scope))}
+            {:error, reason} when is_atom(reason) ->
+              {:noreply, put_flash(socket, :error, "Could not approve: #{reason}")}
 
-          {:error, :insufficient_pool} ->
-            {:noreply, put_flash(socket, :error, "Insufficient pool budget")}
+            {:error, _cs} ->
+              {:noreply, put_flash(socket, :error, "Could not approve request")}
+          end
+      end
+    else
+      true ->
+        {:noreply, put_flash(socket, :error, "Pick an expiry date")}
 
-          {:error, reason} when is_atom(reason) ->
-            {:noreply, put_flash(socket, :error, "Could not approve: #{reason}")}
-
-          {:error, _cs} ->
-            {:noreply, put_flash(socket, :error, "Could not approve request")}
-        end
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid input")}
     end
   end
 
@@ -88,18 +94,28 @@ defmodule RequestmythosWeb.AdminLive do
 
   @impl true
   def handle_event("set_budget", %{"org" => %{"weekly_budget" => v}}, socket) do
-    case Accounts.set_weekly_budget(socket.assigns.org, Decimal.new(v)) do
-      {:ok, org} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Weekly budget updated")
-         |> assign(
-           org: org,
-           budget_form: to_form(%{"weekly_budget" => org.weekly_budget}, as: :org)
-         )}
+    if socket.assigns.scope.role not in [:owner, :admin] do
+      {:noreply, put_flash(socket, :error, "Admin access required")}
+    else
+      case Decimal.parse(v || "") do
+        {amount, ""} ->
+          case Accounts.set_weekly_budget(socket.assigns.org, amount) do
+            {:ok, org} ->
+              {:noreply,
+               socket
+               |> put_flash(:info, "Weekly budget updated")
+               |> assign(
+                 org: org,
+                 budget_form: to_form(%{"weekly_budget" => org.weekly_budget}, as: :org)
+               )}
 
-      {:error, _cs} ->
-        {:noreply, put_flash(socket, :error, "Could not update budget")}
+            {:error, _cs} ->
+              {:noreply, put_flash(socket, :error, "Could not update budget")}
+          end
+
+        _ ->
+          {:noreply, put_flash(socket, :error, "Invalid budget amount")}
+      end
     end
   end
 

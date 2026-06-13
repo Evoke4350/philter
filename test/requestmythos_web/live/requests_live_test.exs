@@ -37,4 +37,15 @@ defmodule RequestmythosWeb.RequestsLiveTest do
     html = lv |> element("button[phx-click='vote'][phx-value-value='up']") |> render_click()
     assert html =~ "▲ 1"
   end
+
+  # I1: a vote event with a bogus value must not crash the LiveView
+  test "a vote event with a bogus value shows a flash and does not crash", %{conn: conn, org: org, req: req} do
+    {:ok, lv, _html} = live(conn, ~p"/orgs/#{org.slug}/requests")
+
+    html = lv |> render_hook("vote", %{"id" => "#{req.id}", "value" => "sideways"})
+
+    assert html =~ "Invalid vote value"
+    # The view is still alive and renders the request
+    assert html =~ "need it for audit"
+  end
 end

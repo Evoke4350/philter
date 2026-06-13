@@ -25,23 +25,29 @@ defmodule RequestmythosWeb.DashboardLive do
   def handle_event("create_request", %{"request" => params}, socket) do
     scope = socket.assigns.scope
 
-    attrs = %{
-      model_id: String.to_integer(params["model_id"]),
-      requested_amount: Decimal.new(params["requested_amount"]),
-      justification: params["justification"]
-    }
+    with {model_id, ""} <- Integer.parse(params["model_id"] || ""),
+         {_, _} <- Decimal.parse(params["requested_amount"] || "") do
+      attrs = %{
+        model_id: model_id,
+        requested_amount: Decimal.new(params["requested_amount"]),
+        justification: params["justification"]
+      }
 
-    case Requests.create_request(scope, attrs) do
-      {:ok, _req} ->
-        {:noreply,
-         socket
-         |> assign(
-           requests: Requests.list_requests(scope),
-           form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request)
-         )}
+      case Requests.create_request(scope, attrs) do
+        {:ok, _req} ->
+          {:noreply,
+           socket
+           |> assign(
+             requests: Requests.list_requests(scope),
+             form: to_form(%{"model_id" => "", "requested_amount" => "", "justification" => ""}, as: :request)
+           )}
 
-      {:error, cs} ->
-        {:noreply, assign(socket, form: to_form(cs, as: :request))}
+        {:error, cs} ->
+          {:noreply, assign(socket, form: to_form(cs, as: :request))}
+      end
+    else
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid model or amount")}
     end
   end
 

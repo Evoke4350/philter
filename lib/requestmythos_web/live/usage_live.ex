@@ -10,7 +10,7 @@ defmodule RequestmythosWeb.UsageLive do
     {:ok,
      assign(socket,
        org: scope.org,
-       entries: Budget.list_ledger_entries(scope),
+       entries: Budget.list_user_ledger_entries(scope),
        allocations: Budget.list_user_allocations(scope),
        pool_remaining: Budget.pool_remaining(scope.org, today)
      )}
@@ -33,6 +33,7 @@ defmodule RequestmythosWeb.UsageLive do
         <:col :let={e} label="Amount">{e.amount}</:col>
         <:col :let={e} label="Input tokens">{e.input_tokens}</:col>
         <:col :let={e} label="Output tokens">{e.output_tokens}</:col>
+        <:col :let={e} label="Request ID">{e.upstream_request_id}</:col>
         <:col :let={e} label="Date">{e.inserted_at}</:col>
       </.table>
     </Layouts.app>

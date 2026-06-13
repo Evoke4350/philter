@@ -15,18 +15,31 @@ defmodule RequestmythosWeb.RequestsLive do
   end
 
   @impl true
-  def handle_event("vote", %{"id" => id, "value" => value}, socket) do
+  def handle_event("vote", %{"id" => id_raw, "value" => value}, socket) do
     scope = socket.assigns.scope
-    id = String.to_integer(id)
 
-    case Requests.get_request(scope, id) do
+    with {id, ""} <- Integer.parse(to_string(id_raw)),
+         req when not is_nil(req) <- Requests.get_request(scope, id) do
+      direction =
+        case value do
+          "up" -> :up
+          "down" -> :down
+          _ -> :invalid
+        end
+
+      if direction == :invalid do
+        {:noreply, put_flash(socket, :error, "Invalid vote value")}
+      else
+        Requests.cast_vote(scope, req, direction)
+        requests = load_requests_with_tallies(scope)
+        {:noreply, assign(socket, requests: requests)}
+      end
+    else
       nil ->
         {:noreply, put_flash(socket, :error, "Request not found")}
 
-      req ->
-        Requests.cast_vote(scope, req, String.to_existing_atom(value))
-        requests = load_requests_with_tallies(scope)
-        {:noreply, assign(socket, requests: requests)}
+      _ ->
+        {:noreply, put_flash(socket, :error, "Invalid request id")}
     end
   end
 
