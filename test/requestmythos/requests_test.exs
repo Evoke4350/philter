@@ -76,6 +76,76 @@ defmodule Requestmythos.RequestsTest do
       assert {:ok, req2} = Requests.deny_request(s, req, "out of scope this week")
       assert req2.status == :denied
     end
+
+    # C1 — cross-org approval tests
+    test "C1: approve_request from another org's owner returns :not_found, request stays pending", %{req: req, org: org, today: today} do
+      other_owner = user_fixture()
+      {:ok, %{org: other_org}} = Accounts.create_org_with_owner(%{name: "OtherOrg-#{System.unique_integer([:positive])}"}, other_owner)
+      {:ok, other_org} = Accounts.set_weekly_budget(other_org, Decimal.new("500"))
+      other_scope = Accounts.scope_for(other_owner, other_org)
+
+      assert {:error, :not_found} =
+               Requests.approve_request(other_scope, req, %{granted_amount: Decimal.new("150"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+
+      # Org A's request is still pending
+      [owner_scope_a] = [Accounts.scope_for(hd(Repo.all(from m in Accounts.Membership, where: m.org_id == ^org.id and m.role == ^:owner, select: m.user_id) |> then(fn ids -> Repo.all(from u in Accounts.User, where: u.id in ^ids) end)), org)]
+      assert Requests.get_request(owner_scope_a, req.id).status == :pending
+      # Org B's pool is untouched
+      assert Decimal.equal?(Budget.pool_remaining(other_org, today), Decimal.new("500"))
+    end
+
+    test "C1: deny_request from another org's admin returns :not_found, request stays pending", %{req: req} do
+      other_owner = user_fixture()
+      {:ok, %{org: other_org}} = Accounts.create_org_with_owner(%{name: "OtherOrg2-#{System.unique_integer([:positive])}"}, other_owner)
+      other_scope = Accounts.scope_for(other_owner, other_org)
+
+      assert {:error, :not_found} = Requests.deny_request(other_scope, req, "nope")
+      # request stays pending (check via the original org context — no scope needed, just check in DB)
+      assert Requestmythos.Repo.get!(Requestmythos.Requests.UsageRequest, req.id).status == :pending
+    end
+
+    # C2 — double-approval tests
+    test "C2: approving the same request twice → first :ok, second :already_decided; exactly one allocation, pool drawn once", %{owner_scope: s, req: req, org: org, today: today} do
+      assert {:ok, _} =
+               Requests.approve_request(s, req, %{granted_amount: Decimal.new("100"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+
+      assert {:error, :already_decided} =
+               Requests.approve_request(s, req, %{granted_amount: Decimal.new("100"), expires_at: ~U[2026-06-20 00:00:00Z], today: today})
+
+      # Exactly one allocation for this request
+      alloc_count = Repo.one(from a in Requestmythos.Budget.Allocation, where: a.request_id == ^req.id, select: count(a.id))
+      assert alloc_count == 1
+
+      # Pool was drawn only once (100 taken from 500)
+      assert Decimal.equal?(Budget.pool_remaining(org, today), Decimal.new("400"))
+    end
+  end
+
+  describe "votes cross-org" do
+    alias Requestmythos.{Requests, Accounts}
+    import Requestmythos.AccountsFixtures
+
+    setup %{scope: scope, model: model} do
+      {:ok, req} = Requests.create_request(scope, %{model_id: model.id, requested_amount: Decimal.new("25"), justification: "Need it for the audit"})
+      %{req: req}
+    end
+
+    # C1 — cross-org vote test
+    test "C1: cast_vote from non-member (other org) returns :not_found and no vote row created", %{req: req} do
+      other_user = user_fixture()
+      {:ok, %{org: other_org}} = Accounts.create_org_with_owner(%{name: "StrangerOrg-#{System.unique_integer([:positive])}"}, other_user)
+      other_scope = Accounts.scope_for(other_user, other_org)
+
+      assert {:error, :not_found} = Requests.cast_vote(other_scope, req, :up)
+
+      # No vote row was created
+      vote_count = Requestmythos.Repo.one(
+        from v in Requestmythos.Requests.Vote,
+          where: v.request_id == ^req.id,
+          select: count(v.id)
+      )
+      assert vote_count == 0
+    end
   end
 
   describe "votes" do

@@ -132,5 +132,52 @@ defmodule Requestmythos.BudgetTest do
       assert count >= 1
       assert Requestmythos.Repo.get!(Budget.Allocation, alloc.id).status == :expired
     end
+
+    # C3 — bump_spent must not resurrect dead allocations
+    test "C3: settle/1 on an :expired allocation leaves status :expired but still records spent", %{org: org, user: user, model: model} do
+      {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("50"), today: ~D[2026-06-08], request_id: nil, expires_at: ~U[2026-06-10 00:00:00Z]})
+      # expire it
+      Budget.expire_allocations(~U[2026-06-11 00:00:00Z])
+      expired_alloc = Requestmythos.Repo.get!(Budget.Allocation, alloc.id)
+      assert expired_alloc.status == :expired
+
+      # settle should not resurrect it
+      usage = %{input_tokens: 500_000, output_tokens: 0}  # $5
+      assert {:ok, _entry, alloc2} = Budget.settle(%{allocation: expired_alloc, model: model, usage: usage, upstream_request_id: "r_expire"})
+      assert alloc2.status == :expired
+      assert Decimal.compare(alloc2.spent_amount, Decimal.new("0")) == :gt
+    end
+  end
+
+  describe "ledger error handling" do
+    alias Requestmythos.{Budget, Catalog}
+
+    setup _context do
+      {:ok, model} = Catalog.upsert_model(%{slug: "f5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+      %{model: model}
+    end
+
+    setup %{org: org, user: user, model: model} do
+      {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("100"), today: ~D[2026-06-13], request_id: nil, expires_at: ~U[2026-06-20 00:00:00Z]})
+      %{alloc: alloc}
+    end
+
+    # I1 — negative refund must not crash with MatchError
+    test "I1: refund with a negative amount returns {:error, changeset} without raising MatchError", %{alloc: alloc} do
+      result = Budget.refund(alloc, Decimal.new("-5"), "bad refund")
+      assert {:error, %Ecto.Changeset{}} = result
+
+      # No ledger entry was written
+      entry_count = Requestmythos.Repo.one(
+        from e in Requestmythos.Budget.LedgerEntry,
+          where: e.allocation_id == ^alloc.id,
+          select: count(e.id)
+      )
+      assert entry_count == 0
+
+      # spent_amount is unchanged
+      fresh = Requestmythos.Repo.get!(Budget.Allocation, alloc.id)
+      assert Decimal.equal?(fresh.spent_amount, Decimal.new("0"))
+    end
   end
 end

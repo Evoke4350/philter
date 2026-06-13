@@ -1,5 +1,12 @@
 defmodule Requestmythos.Budget do
-  @moduledoc "Weekly pools, allocations, and the append-only ledger."
+  @moduledoc """
+  Weekly pools, allocations, and the append-only ledger.
+
+  Trust boundary: `settle/1`, `refund/3`, and `reconcile/1` TRUST the caller to pass an
+  org-scoped allocation. The Phase-4 proxy layer must resolve the allocation from the
+  authenticated token — never from raw client-supplied input. `expire_allocations/1` is a
+  global cron sweep and must never be exposed as a tenant-facing API endpoint.
+  """
   import Ecto.Query
   alias Requestmythos.Repo
   alias Requestmythos.Accounts.Org
@@ -81,7 +88,8 @@ defmodule Requestmythos.Budget do
     cost = Catalog.cost_usd(model, usage)
 
     Repo.transaction(fn ->
-      {:ok, entry} =
+      # I1: handle changeset errors gracefully instead of hard-matching
+      changeset =
         %LedgerEntry{}
         |> LedgerEntry.changeset(%{
           org_id: alloc.org_id,
@@ -95,7 +103,12 @@ defmodule Requestmythos.Budget do
           cache_write_tokens: usage[:cache_creation_input_tokens] || usage["cache_creation_input_tokens"],
           upstream_request_id: upstream_id
         })
-        |> Repo.insert()
+
+      entry =
+        case Repo.insert(changeset) do
+          {:ok, e} -> e
+          {:error, cs} -> Repo.rollback(cs)
+        end
 
       alloc2 = bump_spent(alloc, cost)
       {entry, alloc2}
@@ -109,10 +122,16 @@ defmodule Requestmythos.Budget do
   @spec refund(Allocation.t(), Decimal.t(), String.t()) :: {:ok, LedgerEntry.t(), Allocation.t()} | {:error, term()}
   def refund(%Allocation{} = alloc, amount, reason) do
     Repo.transaction(fn ->
-      {:ok, entry} =
+      # I1: handle changeset errors gracefully instead of hard-matching
+      changeset =
         %LedgerEntry{}
         |> LedgerEntry.changeset(%{org_id: alloc.org_id, allocation_id: alloc.id, kind: :credit, amount: amount, reason: reason})
-        |> Repo.insert()
+
+      entry =
+        case Repo.insert(changeset) do
+          {:ok, e} -> e
+          {:error, cs} -> Repo.rollback(cs)
+        end
 
       alloc2 = bump_spent(alloc, Decimal.negate(amount))
       {entry, alloc2}
@@ -139,11 +158,20 @@ defmodule Requestmythos.Budget do
 
   # Atomic spent update: lock the allocation row FOR UPDATE, compute new spent in Elixir
   # with Decimal.add (exact arithmetic), then set the new value and update status.
-  defp bump_spent(%Allocation{id: id, granted_amount: granted}, delta) do
+  # C3: if the locked allocation is :expired or :revoked, preserve its status (do not resurrect it).
+  # Always reads granted_amount from the locked row (not the passed struct) for correctness.
+  defp bump_spent(%Allocation{id: id}, delta) do
     Repo.transaction(fn ->
       alloc = Repo.one!(from a in Allocation, where: a.id == ^id, lock: "FOR UPDATE")
       new_spent = Decimal.add(alloc.spent_amount, delta)
-      status = if Decimal.compare(new_spent, granted) in [:gt, :eq], do: :exhausted, else: :active
+
+      status =
+        if alloc.status in [:expired, :revoked] do
+          # preserve terminal status — do not resurrect dead allocations
+          alloc.status
+        else
+          if Decimal.compare(new_spent, alloc.granted_amount) in [:gt, :eq], do: :exhausted, else: :active
+        end
 
       {1, _} =
         Repo.update_all(
