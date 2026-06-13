@@ -50,6 +50,11 @@ defmodule RequestmythosWeb.DashboardLive do
       <.header>{@org.name} — dashboard</.header>
       <p>Weekly pool remaining: ${@pool_remaining}</p>
 
+      <nav class="flex gap-4 mt-2">
+        <.link navigate={~p"/orgs/#{@org.slug}/requests"}>Requests</.link>
+        <.link :if={@role in [:owner, :admin]} navigate={~p"/orgs/#{@org.slug}/admin"}>Admin</.link>
+      </nav>
+
       <h2 class="text-lg font-semibold mt-6">Submit a usage request</h2>
       <.form for={@form} id="request-form" phx-submit="create_request">
         <.input

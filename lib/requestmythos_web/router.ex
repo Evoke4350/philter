@@ -80,6 +80,8 @@ defmodule RequestmythosWeb.Router do
     live_session :org,
       on_mount: [{RequestmythosWeb.UserAuth, :require_authenticated}, {RequestmythosWeb.OrgScope, :default}] do
       live "/orgs/:slug", DashboardLive, :index
+      live "/orgs/:slug/requests", RequestsLive, :index
+      live "/orgs/:slug/admin", AdminLive, :index
     end
   end
 
