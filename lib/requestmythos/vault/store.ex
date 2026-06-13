@@ -15,7 +15,7 @@ defmodule Requestmythos.Vault.Store do
     attrs = %{
       org_id: org_id,
       anthropic_key: raw_key,
-      key_hint: raw_key |> String.slice(-4, 4) |> String.replace_prefix("-", ""),
+      key_hint: String.slice(raw_key, -4, 4),
       rotated_at: now
     }
 
@@ -24,12 +24,14 @@ defmodule Requestmythos.Vault.Store do
       existing -> existing
     end
     |> OrgCredential.changeset(attrs)
-    |> Repo.insert_or_update()
+    |> Repo.insert_or_update(log: false)
   end
 
   @spec fetch_decrypted(Org.t()) :: {:ok, String.t()} | {:error, :no_key}
   def fetch_decrypted(%Org{id: org_id}) do
-    case Repo.one(from c in OrgCredential, where: c.org_id == ^org_id, select: c.anthropic_key) do
+    case Repo.one(from(c in OrgCredential, where: c.org_id == ^org_id, select: c.anthropic_key),
+           log: false
+         ) do
       nil -> {:error, :no_key}
       key -> {:ok, key}
     end
@@ -37,6 +39,8 @@ defmodule Requestmythos.Vault.Store do
 
   @spec key_hint(Org.t()) :: String.t() | nil
   def key_hint(%Org{id: org_id}) do
-    Repo.one(from c in OrgCredential, where: c.org_id == ^org_id, select: c.key_hint)
+    Repo.one(from(c in OrgCredential, where: c.org_id == ^org_id, select: c.key_hint),
+      log: false
+    )
   end
 end
