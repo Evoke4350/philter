@@ -82,6 +82,7 @@ defmodule RequestmythosWeb.Router do
       live "/orgs/:slug", DashboardLive, :index
       live "/orgs/:slug/requests", RequestsLive, :index
       live "/orgs/:slug/admin", AdminLive, :index
+      live "/orgs/:slug/usage", UsageLive, :index
     end
   end
 
