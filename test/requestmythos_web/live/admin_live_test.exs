@@ -97,4 +97,10 @@ defmodule RequestmythosWeb.AdminLiveTest do
     member_conn = log_in_user(build_conn(), member)
     assert {:error, {:live_redirect, _}} = live(member_conn, ~p"/orgs/#{org.slug}/admin")
   end
+
+  test "admin can toggle cache optimization", %{conn: conn, org: org} do
+    {:ok, lv, _html} = live(conn, ~p"/orgs/#{org.slug}/admin")
+    lv |> element("button[phx-click='toggle_cache_optimization']") |> render_click()
+    assert Requestmythos.Repo.get!(Requestmythos.Accounts.Org, org.id).cache_optimization == true
+  end
 end
