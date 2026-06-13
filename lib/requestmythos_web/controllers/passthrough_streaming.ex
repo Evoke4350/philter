@@ -3,11 +3,11 @@ defmodule RequestmythosWeb.PassthroughStreaming do
   import Plug.Conn
   alias Requestmythos.Proxy.Upstream
 
-  def run(conn, body, headers) do
+  def run(conn, path, body, headers) do
     initial = %{conn: put_resp_content_type(conn, "text/event-stream"), status: 200, open: false}
 
     final =
-      case Upstream.stream_with_headers("/v1/messages", body, headers, initial, &handle/2) do
+      case Upstream.stream_with_headers(path, body, headers, initial, &handle/2) do
         {:ok, acc} -> acc
         {:error, _reason, acc} -> acc
       end
