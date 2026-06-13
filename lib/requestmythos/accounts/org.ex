@@ -6,6 +6,7 @@ defmodule Requestmythos.Accounts.Org do
     field :name, :string
     field :slug, :string
     field :weekly_budget, :decimal, default: Decimal.new(0)
+    field :cache_optimization, :boolean, default: false
     timestamps(type: :utc_datetime)
   end
 
@@ -25,6 +26,10 @@ defmodule Requestmythos.Accounts.Org do
     |> cast(attrs, [:weekly_budget])
     |> validate_required([:weekly_budget])
     |> validate_number(:weekly_budget, greater_than_or_equal_to: 0)
+  end
+
+  def cache_optimization_changeset(org, attrs) do
+    cast(org, attrs, [:cache_optimization])
   end
 
   defp put_slug(changeset) do
