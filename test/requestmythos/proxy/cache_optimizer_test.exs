@@ -46,4 +46,19 @@ defmodule Requestmythos.Proxy.CacheOptimizerTest do
     twice = CacheOptimizer.optimize(once)
     assert once == twice
   end
+
+  test "a non-map last element does not raise (passes through)" do
+    params = %{"tools" => ["malformed"], "system" => ["also malformed"]}
+    # must not raise; malformed elements left for Anthropic to validate
+    assert CacheOptimizer.optimize(params) == params
+  end
+
+  test "leaves the request untouched when the client already set cache_control" do
+    params = %{
+      "system" => "S",
+      "tools" => [%{"name" => "a", "cache_control" => %{"type" => "ephemeral"}}]
+    }
+    # client already manages caching → don't inject (avoids exceeding the 4-breakpoint limit)
+    assert CacheOptimizer.optimize(params) == params
+  end
 end
