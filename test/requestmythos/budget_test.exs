@@ -27,4 +27,34 @@ defmodule Requestmythos.BudgetTest do
   test "pool_remaining/2 starts at the full limit", %{org: org} do
     assert Decimal.equal?(Budget.pool_remaining(org, ~D[2026-06-13]), Decimal.new("500"))
   end
+
+  describe "allocations" do
+    alias Requestmythos.{Budget, Catalog}
+
+    setup _context do
+      {:ok, model} = Catalog.upsert_model(%{slug: "f5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+      %{model: model}
+    end
+
+    test "allocate/1 reserves from the pool and draws it down", %{org: org, user: user, model: model} do
+      today = ~D[2026-06-13]
+      assert {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("200"), today: today, request_id: nil, expires_at: ~U[2026-06-15 00:00:00Z]})
+      assert Decimal.equal?(alloc.granted_amount, Decimal.new("200"))
+      assert Decimal.equal?(alloc.spent_amount, Decimal.new("0"))
+      assert alloc.status == :active
+      assert Decimal.equal?(Budget.pool_remaining(org, today), Decimal.new("300"))
+    end
+
+    test "allocate/1 refuses to exceed the weekly pool", %{org: org, user: user, model: model} do
+      today = ~D[2026-06-13]
+      {:ok, _} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("400"), today: today, request_id: nil, expires_at: ~U[2026-06-15 00:00:00Z]})
+      assert {:error, :insufficient_pool} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("200"), today: today, request_id: nil, expires_at: ~U[2026-06-15 00:00:00Z]})
+      assert Decimal.equal?(Budget.pool_remaining(org, today), Decimal.new("100"))
+    end
+
+    test "allocation_remaining/1 = granted - spent", %{org: org, user: user, model: model} do
+      {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("50"), today: ~D[2026-06-13], request_id: nil, expires_at: ~U[2026-06-15 00:00:00Z]})
+      assert Decimal.equal?(Budget.allocation_remaining(alloc), Decimal.new("50"))
+    end
+  end
 end
