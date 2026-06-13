@@ -78,7 +78,7 @@ defmodule Requestmythos.Proxy.Compressor do
     lossless = text |> strip_ansi() |> minify_json()
 
     if String.length(lossless) > @threshold do
-      id = :crypto.strong_rand_bytes(6) |> Base.url_encode64(padding: false)
+      id = :crypto.strong_rand_bytes(8) |> Base.url_encode64(padding: false)
       head = String.slice(lossless, 0, @head)
       tail = String.slice(lossless, -@tail, @tail)
       n = String.length(lossless)
