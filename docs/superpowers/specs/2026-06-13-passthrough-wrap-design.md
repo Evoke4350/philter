@@ -49,7 +49,7 @@ Claude Code (its own OAuth/key)
 ### Components & boundaries
 
 - **`Requestmythos.Proxy.Upstream`** — add credential-agnostic variants:
-  - `request_with_headers(path, body, headers) :: {:ok, %{status, body}} | {:error, term}`
+  - `request_with_headers(method, path, body, headers) :: {:ok, %{status, body}} | {:error, term}` (method-first so the catch-all can forward arbitrary verbs)
   - `stream_with_headers(path, body, headers, acc, fun)` (Finch `stream_while`)
   - Refactor the existing `request/3` and `stream/5` to delegate to these with the
     `x-api-key: master_key` header (no behavior change to the budget path).

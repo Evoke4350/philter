@@ -44,20 +44,37 @@ defmodule RequestmythosWeb.PassthroughController do
     end
   end
 
+  @methods %{"GET" => :get, "POST" => :post, "PUT" => :put, "PATCH" => :patch, "DELETE" => :delete, "HEAD" => :head}
+
   # Catch-all: transparent forward for other /v1/* endpoints (no body transform).
   def forward(conn, _params) do
-    headers = forwarded_headers(conn)
-    # Drop "passthrough" prefix to get "/v1/..."
-    path = "/" <> Enum.join(tl(conn.path_info), "/")
-    method = conn.method |> String.downcase() |> String.to_existing_atom()
-    body = if conn.method == "POST", do: Jason.encode!(conn.body_params), else: ""
+    case Map.fetch(@methods, conn.method) do
+      {:ok, method} ->
+        headers = forwarded_headers(conn)
+        # Drop "passthrough" prefix to get "/v1/..."
+        path = "/" <> Enum.join(tl(conn.path_info), "/")
+        body = if conn.method in ["POST", "PUT", "PATCH"], do: encode_body(conn.body_params), else: ""
 
-    case Upstream.request_with_headers(method, path, body, headers) do
-      {:ok, %{status: status, body: resp}} ->
-        conn |> put_resp_content_type("application/json") |> send_resp(status, resp)
+        case Upstream.request_with_headers(method, path, body, headers) do
+          {:ok, %{status: status, body: resp}} ->
+            conn |> put_resp_content_type("application/json") |> send_resp(status, resp)
 
-      {:error, _} ->
-        send_error(conn)
+          {:error, _} ->
+            send_error(conn)
+        end
+
+      :error ->
+        conn
+        |> put_resp_content_type("application/json")
+        |> send_resp(405, Jason.encode!(%{type: "error", error: %{type: "method_not_allowed", message: "unsupported method"}}))
+    end
+  end
+
+  # body_params is always a map (Plug parsed JSON); fall back to "{}" if encoding fails.
+  defp encode_body(params) do
+    case Jason.encode(params) do
+      {:ok, json} -> json
+      _ -> "{}"
     end
   end
 
