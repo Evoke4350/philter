@@ -81,6 +81,8 @@ config :phoenix, :json_library, Jason
 
 config :requestmythos, :anthropic_base_url, "https://api.anthropic.com"
 
+config :requestmythos, :passthrough_enabled, false
+
 config :requestmythos, Requestmythos.Vault,
   ciphers: [
     default: {
