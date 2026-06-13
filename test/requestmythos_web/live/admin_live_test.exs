@@ -103,4 +103,10 @@ defmodule RequestmythosWeb.AdminLiveTest do
     lv |> element("button[phx-click='toggle_cache_optimization']") |> render_click()
     assert Requestmythos.Repo.get!(Requestmythos.Accounts.Org, org.id).cache_optimization == true
   end
+
+  test "admin can toggle context compression", %{conn: conn, org: org} do
+    {:ok, lv, _html} = live(conn, ~p"/orgs/#{org.slug}/admin")
+    lv |> element("button[phx-click='toggle_context_compression']") |> render_click()
+    assert Requestmythos.Repo.get!(Requestmythos.Accounts.Org, org.id).context_compression == true
+  end
 end

@@ -332,6 +332,11 @@ defmodule Requestmythos.Accounts do
     org |> Org.cache_optimization_changeset(%{cache_optimization: enabled}) |> Repo.update()
   end
 
+  @spec set_context_compression(Org.t(), boolean()) :: {:ok, Org.t()} | {:error, Ecto.Changeset.t()}
+  def set_context_compression(%Org{} = org, enabled) when is_boolean(enabled) do
+    org |> Org.context_compression_changeset(%{context_compression: enabled}) |> Repo.update()
+  end
+
   @spec get_org!(integer()) :: Org.t()
   def get_org!(id), do: Repo.get!(Org, id)
 
