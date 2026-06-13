@@ -41,4 +41,24 @@ defmodule Requestmythos.Proxy.UpstreamTest do
     body = chunks |> Enum.reverse() |> Enum.join()
     assert body =~ "message_start"
   end
+
+  test "request_with_headers/4 forwards exactly the given headers", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn conn ->
+      assert ["Bearer oauth-tok-123"] = Plug.Conn.get_req_header(conn, "authorization")
+      assert [] = Plug.Conn.get_req_header(conn, "x-api-key")
+      Plug.Conn.resp(conn, 200, ~s({"ok":true}))
+    end)
+
+    headers = [{"authorization", "Bearer oauth-tok-123"}, {"content-type", "application/json"}]
+    assert {:ok, %{status: 200}} = Upstream.request_with_headers(:post, "/v1/messages", "{}", headers)
+  end
+
+  test "request/3 still injects the master key as x-api-key (regression)", %{bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn conn ->
+      assert ["sk-master"] = Plug.Conn.get_req_header(conn, "x-api-key")
+      Plug.Conn.resp(conn, 200, "{}")
+    end)
+
+    assert {:ok, %{status: 200}} = Upstream.request("/v1/messages", "{}", "sk-master")
+  end
 end

@@ -29,6 +29,19 @@ defmodule RequestmythosWeb.Router do
     post "/v1/messages", ProxyController, :messages
   end
 
+  # Passthrough: forwards client's OWN credential to Anthropic; gated off in prod.
+  pipeline :passthrough do
+    plug RequestmythosWeb.Plugs.PassthroughGate
+  end
+
+  scope "/passthrough", RequestmythosWeb do
+    pipe_through :passthrough
+
+    post "/v1/messages", PassthroughController, :messages
+    post "/v1/messages/count_tokens", PassthroughController, :count_tokens
+    match :*, "/v1/*path", PassthroughController, :forward
+  end
+
   scope "/", RequestmythosWeb do
     pipe_through :browser
 

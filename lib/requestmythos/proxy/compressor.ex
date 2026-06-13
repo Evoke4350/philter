@@ -12,6 +12,13 @@ defmodule Requestmythos.Proxy.Compressor do
 
   @type original :: %{id: String.t(), content: binary()}
 
+  @spec compress_lossless(map()) :: map()
+  def compress_lossless(%{"messages" => messages} = params) when is_list(messages) do
+    Map.put(params, "messages", Enum.map(messages, &lossless_message/1))
+  end
+
+  def compress_lossless(params), do: params
+
   @spec compress(map()) :: {map(), [original()]}
   def compress(%{"messages" => messages} = params) when is_list(messages) do
     {new_messages, originals} = Enum.map_reduce(messages, [], &compress_message/2)
@@ -34,6 +41,35 @@ defmodule Requestmythos.Proxy.Compressor do
       }
     }
   end
+
+  # --- lossless-only message/block walking ---
+
+  defp lossless_message(%{"content" => content} = msg) when is_list(content) do
+    Map.put(msg, "content", Enum.map(content, &lossless_block/1))
+  end
+
+  defp lossless_message(msg), do: msg
+
+  defp lossless_block(%{"type" => "tool_result", "content" => content} = block)
+       when is_binary(content) do
+    Map.put(block, "content", content |> strip_ansi() |> minify_json())
+  end
+
+  defp lossless_block(%{"type" => "tool_result", "content" => inner} = block)
+       when is_list(inner) do
+    new_inner =
+      Enum.map(inner, fn
+        %{"type" => "text", "text" => t} = b ->
+          Map.put(b, "text", t |> strip_ansi() |> minify_json())
+
+        b ->
+          b
+      end)
+
+    Map.put(block, "content", new_inner)
+  end
+
+  defp lossless_block(block), do: block
 
   # --- message/block walking (tool_result only) ---
 
