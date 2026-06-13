@@ -79,6 +79,8 @@ config :logger, :default_formatter,
 # Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
+config :requestmythos, :anthropic_base_url, "https://api.anthropic.com"
+
 config :requestmythos, Requestmythos.Vault,
   ciphers: [
     default: {
