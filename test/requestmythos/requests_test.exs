@@ -2,7 +2,6 @@ defmodule Requestmythos.RequestsTest do
   use Requestmythos.DataCase, async: true
 
   alias Requestmythos.{Requests, Accounts, Catalog}
-  alias Requestmythos.Accounts.Scope
   import Requestmythos.AccountsFixtures
 
   setup do
