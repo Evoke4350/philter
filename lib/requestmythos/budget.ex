@@ -159,6 +159,17 @@ defmodule Requestmythos.Budget do
     end
   end
 
+  @spec expire_allocations(DateTime.t()) :: non_neg_integer()
+  def expire_allocations(%DateTime{} = now) do
+    {count, _} =
+      Repo.update_all(
+        from(a in Allocation, where: a.status == ^:active and a.expires_at < ^now),
+        set: [status: :expired]
+      )
+
+    count
+  end
+
   defp sum_entries(alloc_id, kind) do
     Repo.one(
       from e in LedgerEntry,

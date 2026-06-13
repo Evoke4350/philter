@@ -109,4 +109,28 @@ defmodule Requestmythos.BudgetTest do
       assert Budget.reconcile(alloc3) == :ok
     end
   end
+
+  describe "expiry + weekly reset" do
+    alias Requestmythos.{Budget, Catalog}
+
+    setup _context do
+      {:ok, model} = Catalog.upsert_model(%{slug: "f5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+      %{model: model}
+    end
+
+    test "new week gets a fresh pool independent of last week's allocations", %{org: org, user: user, model: model} do
+      {:ok, _} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("400"), today: ~D[2026-06-08], request_id: nil, expires_at: ~U[2026-06-12 00:00:00Z]})
+      # last week nearly drained
+      assert Decimal.equal?(Budget.pool_remaining(org, ~D[2026-06-08]), Decimal.new("100"))
+      # next week is full again
+      assert Decimal.equal?(Budget.pool_remaining(org, ~D[2026-06-15]), Decimal.new("500"))
+    end
+
+    test "expire_allocations/1 marks past-due active allocations expired", %{org: org, user: user, model: model} do
+      {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("50"), today: ~D[2026-06-08], request_id: nil, expires_at: ~U[2026-06-10 00:00:00Z]})
+      count = Budget.expire_allocations(~U[2026-06-11 00:00:00Z])
+      assert count >= 1
+      assert Requestmythos.Repo.get!(Budget.Allocation, alloc.id).status == :expired
+    end
+  end
 end
