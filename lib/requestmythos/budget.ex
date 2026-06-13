@@ -3,7 +3,8 @@ defmodule Requestmythos.Budget do
   import Ecto.Query
   alias Requestmythos.Repo
   alias Requestmythos.Accounts.Org
-  alias Requestmythos.Budget.{WeeklyPool, Allocation}
+  alias Requestmythos.Budget.{WeeklyPool, Allocation, LedgerEntry}
+  alias Requestmythos.Catalog
 
   @spec week_start(Date.t()) :: Date.t()
   def week_start(%Date{} = date), do: Date.beginning_of_week(date, :monday)
@@ -72,6 +73,97 @@ defmodule Requestmythos.Budget do
       from a in Allocation,
         where: a.org_id == ^org_id and a.week_start == ^ws and a.status != ^:revoked,
         select: coalesce(sum(a.granted_amount), 0)
+    ) || Decimal.new(0)
+  end
+
+  @spec settle(map()) :: {:ok, LedgerEntry.t(), Allocation.t()} | {:error, term()}
+  def settle(%{allocation: alloc, model: model, usage: usage, upstream_request_id: upstream_id}) do
+    cost = Catalog.cost_usd(model, usage)
+
+    Repo.transaction(fn ->
+      {:ok, entry} =
+        %LedgerEntry{}
+        |> LedgerEntry.changeset(%{
+          org_id: alloc.org_id,
+          allocation_id: alloc.id,
+          request_id: alloc.request_id,
+          kind: :debit,
+          amount: cost,
+          input_tokens: usage[:input_tokens] || usage["input_tokens"],
+          output_tokens: usage[:output_tokens] || usage["output_tokens"],
+          cache_read_tokens: usage[:cache_read_input_tokens] || usage["cache_read_input_tokens"],
+          cache_write_tokens: usage[:cache_creation_input_tokens] || usage["cache_creation_input_tokens"],
+          upstream_request_id: upstream_id
+        })
+        |> Repo.insert()
+
+      alloc2 = bump_spent(alloc, cost)
+      {entry, alloc2}
+    end)
+    |> case do
+      {:ok, {entry, alloc2}} -> {:ok, entry, alloc2}
+      other -> other
+    end
+  end
+
+  @spec refund(Allocation.t(), Decimal.t(), String.t()) :: {:ok, LedgerEntry.t(), Allocation.t()} | {:error, term()}
+  def refund(%Allocation{} = alloc, amount, reason) do
+    Repo.transaction(fn ->
+      {:ok, entry} =
+        %LedgerEntry{}
+        |> LedgerEntry.changeset(%{org_id: alloc.org_id, allocation_id: alloc.id, kind: :credit, amount: amount, reason: reason})
+        |> Repo.insert()
+
+      alloc2 = bump_spent(alloc, Decimal.negate(amount))
+      {entry, alloc2}
+    end)
+    |> case do
+      {:ok, {entry, alloc2}} -> {:ok, entry, alloc2}
+      other -> other
+    end
+  end
+
+  @spec ledger_balance(Allocation.t()) :: Decimal.t()
+  def ledger_balance(%Allocation{id: id}) do
+    debits = sum_entries(id, :debit)
+    credits = sum_entries(id, :credit)
+    Decimal.sub(debits, credits)
+  end
+
+  @spec reconcile(Allocation.t()) :: :ok | {:error, {:mismatch, Decimal.t(), Decimal.t()}}
+  def reconcile(%Allocation{} = alloc) do
+    fresh = Repo.get!(Allocation, alloc.id)
+    net = ledger_balance(fresh)
+    if Decimal.equal?(net, fresh.spent_amount), do: :ok, else: {:error, {:mismatch, net, fresh.spent_amount}}
+  end
+
+  # Atomic spent update: lock the allocation row FOR UPDATE, compute new spent in Elixir
+  # with Decimal.add (exact arithmetic), then set the new value and update status.
+  defp bump_spent(%Allocation{id: id, granted_amount: granted}, delta) do
+    Repo.transaction(fn ->
+      alloc = Repo.one!(from a in Allocation, where: a.id == ^id, lock: "FOR UPDATE")
+      new_spent = Decimal.add(alloc.spent_amount, delta)
+      status = if Decimal.compare(new_spent, granted) in [:gt, :eq], do: :exhausted, else: :active
+
+      {1, _} =
+        Repo.update_all(
+          from(a in Allocation, where: a.id == ^id),
+          set: [spent_amount: new_spent, status: status]
+        )
+
+      Repo.get!(Allocation, id)
+    end)
+    |> case do
+      {:ok, alloc} -> alloc
+      {:error, reason} -> raise "bump_spent failed: #{inspect(reason)}"
+    end
+  end
+
+  defp sum_entries(alloc_id, kind) do
+    Repo.one(
+      from e in LedgerEntry,
+        where: e.allocation_id == ^alloc_id and e.kind == ^kind,
+        select: coalesce(sum(e.amount), 0)
     ) || Decimal.new(0)
   end
 end

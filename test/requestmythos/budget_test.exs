@@ -57,4 +57,56 @@ defmodule Requestmythos.BudgetTest do
       assert Decimal.equal?(Budget.allocation_remaining(alloc), Decimal.new("50"))
     end
   end
+
+  describe "ledger" do
+    alias Requestmythos.{Budget, Catalog}
+
+    setup _context do
+      {:ok, model} = Catalog.upsert_model(%{slug: "f5", name: "F5", provider: "anthropic", input_price: Decimal.new("10"), output_price: Decimal.new("50"), cache_read_price: Decimal.new("1"), cache_write_price: Decimal.new("12.5"), active: true})
+      %{model: model}
+    end
+
+    setup %{org: org, user: user, model: model} do
+      {:ok, alloc} = Budget.allocate(%{org: org, user: user, model: model, amount: Decimal.new("100"), today: ~D[2026-06-13], request_id: nil, expires_at: ~U[2026-06-20 00:00:00Z]})
+      %{alloc: alloc}
+    end
+
+    test "settle/1 appends a debit, bumps spent, derives balance", %{alloc: alloc, model: model} do
+      usage = %{input_tokens: 1_000_000, output_tokens: 1_000_000}  # $10 + $50 = $60
+      assert {:ok, entry, alloc2} = Budget.settle(%{allocation: alloc, model: model, usage: usage, upstream_request_id: "req_abc"})
+      assert entry.kind == :debit
+      assert Decimal.equal?(entry.amount, Decimal.new("60"))
+      assert Decimal.equal?(alloc2.spent_amount, Decimal.new("60"))
+      assert Decimal.equal?(Budget.allocation_remaining(alloc2), Decimal.new("40"))
+      assert Decimal.equal?(Budget.ledger_balance(alloc2), Decimal.new("60"))  # net debits
+      assert alloc2.status == :active
+    end
+
+    test "settle/1 marks the allocation exhausted when spent >= granted", %{alloc: alloc, model: model} do
+      usage = %{input_tokens: 2_000_000, output_tokens: 2_000_000}  # $20 + $100 = $120 > $100
+      {:ok, _entry, alloc2} = Budget.settle(%{allocation: alloc, model: model, usage: usage, upstream_request_id: "req_big"})
+      assert alloc2.status == :exhausted
+    end
+
+    test "refund/3 appends a credit and reduces spent", %{alloc: alloc, model: model} do
+      {:ok, _e, alloc2} = Budget.settle(%{allocation: alloc, model: model, usage: %{input_tokens: 1_000_000, output_tokens: 0}, upstream_request_id: "r1"})  # $10
+      {:ok, _c, alloc3} = Budget.refund(alloc2, Decimal.new("4"), "overcharge correction")
+      assert Decimal.equal?(alloc3.spent_amount, Decimal.new("6"))
+      assert Decimal.equal?(Budget.ledger_balance(alloc3), Decimal.new("6"))
+    end
+
+    test "reconcile/1 confirms spent == net ledger", %{alloc: alloc, model: model} do
+      {:ok, _e, alloc2} = Budget.settle(%{allocation: alloc, model: model, usage: %{input_tokens: 500_000, output_tokens: 0}, upstream_request_id: "r1"})  # $5
+      assert Budget.reconcile(alloc2) == :ok
+    end
+
+    test "two sequential settles accumulate correctly", %{alloc: alloc, model: model} do
+      # $5 then $5 should give spent_amount = $10
+      usage = %{input_tokens: 500_000, output_tokens: 0}  # $5
+      {:ok, _e1, alloc2} = Budget.settle(%{allocation: alloc, model: model, usage: usage, upstream_request_id: "r1"})
+      {:ok, _e2, alloc3} = Budget.settle(%{allocation: alloc2, model: model, usage: usage, upstream_request_id: "r2"})
+      assert Decimal.equal?(alloc3.spent_amount, Decimal.new("10"))
+      assert Budget.reconcile(alloc3) == :ok
+    end
+  end
 end
