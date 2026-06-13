@@ -59,12 +59,18 @@ defmodule Requestmythos.Proxy.Streaming do
       chunked_open: false
     }
 
+    # Reset the per-request settle holder BEFORE the stream starts. The connection
+    # process is reused across keep-alive requests; without this reset, an upstream
+    # error before the first event would make the `after` block settle a STALE acc
+    # from a previous request against THIS allocation (cross-request mis-billing).
+    Process.put(:streaming_acc, initial)
+
     # try/after guarantees settle runs on every exit path (C1)
     final =
       try do
         case Upstream.stream("/v1/messages", raw_body, master_key, initial, &handle/2) do
           {:ok, acc} -> acc
-          # partial acc still has meter data for settlement
+          # partial acc still has meter data for settlement (settle runs in `after`)
           {:error, _reason, acc} -> acc
         end
       after
