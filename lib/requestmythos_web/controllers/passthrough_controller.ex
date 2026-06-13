@@ -10,17 +10,24 @@ defmodule RequestmythosWeb.PassthroughController do
 
   @forward_headers ~w(authorization x-api-key anthropic-version anthropic-beta content-type accept)
 
-  def messages(conn, params) do
+  # NOTE: operate on conn.body_params (the actual JSON body), NOT the `params` arg
+  # (which Plug merges with query+path params). Otherwise a client query param like
+  # `?beta=true` leaks into the forwarded BODY ("beta: Extra inputs are not permitted")
+  # AND the real query string is dropped from the upstream URL. Claude Code 2.x does
+  # exactly this. Forward the body clean + preserve the query string.
+  def messages(conn, _params) do
     headers = forwarded_headers(conn)
-    pre = byte_size(Jason.encode!(params))
-    optimized = params |> CacheOptimizer.optimize() |> Compressor.compress_lossless()
+    base = conn.body_params
+    pre = byte_size(Jason.encode!(base))
+    optimized = base |> CacheOptimizer.optimize() |> Compressor.compress_lossless()
     body = Jason.encode!(optimized)
     post = byte_size(body)
+    path = "/v1/messages" <> query_suffix(conn)
 
     if optimized["stream"] == true do
-      RequestmythosWeb.PassthroughStreaming.run(conn, body, headers)
+      RequestmythosWeb.PassthroughStreaming.run(conn, path, body, headers)
     else
-      case Upstream.request_with_headers(:post, "/v1/messages", body, headers) do
+      case Upstream.request_with_headers(:post, path, body, headers) do
         {:ok, %{status: status, body: resp}} ->
           log_usage(optimized["model"], resp, pre, post)
           conn |> put_resp_content_type("application/json") |> send_resp(status, resp)
@@ -31,11 +38,12 @@ defmodule RequestmythosWeb.PassthroughController do
     end
   end
 
-  def count_tokens(conn, params) do
+  def count_tokens(conn, _params) do
     headers = forwarded_headers(conn)
-    body = params |> Compressor.compress_lossless() |> Jason.encode!()
+    body = conn.body_params |> Compressor.compress_lossless() |> Jason.encode!()
+    path = "/v1/messages/count_tokens" <> query_suffix(conn)
 
-    case Upstream.request_with_headers(:post, "/v1/messages/count_tokens", body, headers) do
+    case Upstream.request_with_headers(:post, path, body, headers) do
       {:ok, %{status: status, body: resp}} ->
         conn |> put_resp_content_type("application/json") |> send_resp(status, resp)
 
@@ -51,8 +59,8 @@ defmodule RequestmythosWeb.PassthroughController do
     case Map.fetch(@methods, conn.method) do
       {:ok, method} ->
         headers = forwarded_headers(conn)
-        # Drop "passthrough" prefix to get "/v1/..."
-        path = "/" <> Enum.join(tl(conn.path_info), "/")
+        # Drop "passthrough" prefix to get "/v1/...", preserving the query string.
+        path = "/" <> Enum.join(tl(conn.path_info), "/") <> query_suffix(conn)
         body = if conn.method in ["POST", "PUT", "PATCH"], do: encode_body(conn.body_params), else: ""
 
         case Upstream.request_with_headers(method, path, body, headers) do
@@ -77,6 +85,9 @@ defmodule RequestmythosWeb.PassthroughController do
       _ -> "{}"
     end
   end
+
+  defp query_suffix(%{query_string: qs}) when is_binary(qs) and qs != "", do: "?" <> qs
+  defp query_suffix(_), do: ""
 
   defp forwarded_headers(conn) do
     Enum.filter(conn.req_headers, fn {k, _v} -> k in @forward_headers end)

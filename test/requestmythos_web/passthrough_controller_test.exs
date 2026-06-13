@@ -8,6 +8,23 @@ defmodule RequestmythosWeb.PassthroughControllerTest do
     %{bypass: bypass}
   end
 
+  test "preserves the query string and does NOT leak query params into the body (Claude Code ?beta=true)", %{conn: conn, bypass: bypass} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      assert c.query_string =~ "beta=true"                       # query forwarded to upstream
+      {:ok, body, c} = Plug.Conn.read_body(c)
+      decoded = Jason.decode!(body)
+      refute Map.has_key?(decoded, "beta")                       # NOT injected into the body
+      assert decoded["model"] == "claude-fable-5"
+      Plug.Conn.resp(c, 200, ~s({"id":"m","usage":{"input_tokens":1,"output_tokens":1}}))
+    end)
+
+    conn
+    |> put_req_header("authorization", "Bearer t")
+    |> put_req_header("content-type", "application/json")
+    |> post("/passthrough/v1/messages?beta=true", %{"model" => "claude-fable-5", "stream" => false, "messages" => []})
+    |> json_response(200)
+  end
+
   test "forwards the client's Authorization bearer UNCHANGED and lossless-compresses the body", %{conn: conn, bypass: bypass} do
     Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
       assert ["Bearer my-oauth-token"] = Plug.Conn.get_req_header(c, "authorization")
