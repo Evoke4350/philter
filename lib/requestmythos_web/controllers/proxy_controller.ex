@@ -18,7 +18,7 @@ defmodule RequestmythosWeb.ProxyController do
   """
   use RequestmythosWeb, :controller
   alias Requestmythos.{Vault, Budget, Proxy}
-  alias Requestmythos.Proxy.CacheOptimizer
+  alias Requestmythos.Proxy.{CacheOptimizer, Compressor, CCR, RetrieveLoop}
 
   def messages(conn, params) do
     %{allocation: alloc, model: model, org: org} = conn.assigns.proxy_ctx
@@ -39,14 +39,55 @@ defmodule RequestmythosWeb.ProxyController do
     else
       {:ok, master_key} = Vault.Store.fetch_decrypted(org)
       params = if org.cache_optimization, do: CacheOptimizer.optimize(params), else: params
+
+      {params, compressing?} =
+        if org.context_compression do
+          {compressed, originals} = Compressor.compress(params)
+          CCR.store_many(org, originals)
+          {compressed, true}
+        else
+          {params, false}
+        end
+
+      streaming? = streaming?(params)
+
+      params =
+        if compressing? and not streaming?,
+          do: inject_retrieve_tool(params),
+          else: params
+
       raw_body = Jason.encode!(params)
 
-      if streaming?(params) do
-        Proxy.Streaming.run(conn, raw_body, master_key, alloc, model)
-      else
-        forward_non_streaming(conn, raw_body, master_key, alloc, model)
+      cond do
+        streaming? ->
+          Proxy.Streaming.run(conn, raw_body, master_key, alloc, model)
+
+        compressing? ->
+          case RetrieveLoop.run(org, params, master_key, alloc, model) do
+            {:ok, status, body} ->
+              conn |> put_resp_content_type("application/json") |> send_resp(status, body)
+
+            {:error, _} ->
+              conn
+              |> put_resp_content_type("application/json")
+              |> send_resp(
+                502,
+                Jason.encode!(%{
+                  type: "error",
+                  error: %{type: "upstream_error", message: "upstream request failed"}
+                })
+              )
+          end
+
+        true ->
+          forward_non_streaming(conn, raw_body, master_key, alloc, model)
       end
     end
+  end
+
+  defp inject_retrieve_tool(params) do
+    tools = Map.get(params, "tools", [])
+    Map.put(params, "tools", tools ++ [Compressor.retrieve_tool()])
   end
 
   defp model_mismatch?(%{"model" => requested}, %{slug: allocated})

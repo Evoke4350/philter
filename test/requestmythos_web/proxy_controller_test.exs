@@ -223,4 +223,45 @@ defmodule RequestmythosWeb.ProxyControllerTest do
     |> put_req_header("x-api-key", raw)
     |> post(~p"/proxy/v1/messages", %{"model" => "claude-fable-5", "stream" => false, "system" => "You are helpful."})
   end
+
+  # ── Task 7: Context compression wiring ────────────────────────────────────
+
+  test "with context_compression on, a large tool_result is truncated in the forwarded body and retrievable", %{conn: conn, bypass: bypass, raw: raw, org: org} do
+    {:ok, _} = Requestmythos.Accounts.set_context_compression(org, true)
+
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      {:ok, body, c} = Plug.Conn.read_body(c)
+      decoded = Jason.decode!(body)
+      # the big tool_result is truncated + a philter_retrieve tool was injected
+      tr = decoded["messages"] |> List.last() |> Map.get("content") |> List.first()
+      assert tr["content"] =~ "[philter: truncated"
+      assert Enum.any?(decoded["tools"] || [], &(&1["name"] == "philter_retrieve"))
+      Plug.Conn.resp(c, 200, ~s({"stop_reason":"end_turn","content":[{"type":"text","text":"ok"}],"usage":{"input_tokens":10,"output_tokens":5}}))
+    end)
+
+    big = String.duplicate("y", 9000)
+    conn
+    |> put_req_header("x-api-key", raw)
+    |> post(~p"/proxy/v1/messages", %{
+      "model" => "claude-fable-5",
+      "stream" => false,
+      "messages" => [%{"role" => "user", "content" => [%{"type" => "tool_result", "tool_use_id" => "t", "content" => big}]}]
+    })
+  end
+
+  test "with context_compression OFF, the forwarded tool_result is unchanged", %{conn: conn, bypass: bypass, raw: raw} do
+    Bypass.expect_once(bypass, "POST", "/v1/messages", fn c ->
+      {:ok, body, c} = Plug.Conn.read_body(c)
+      decoded = Jason.decode!(body)
+      tr = decoded["messages"] |> List.last() |> Map.get("content") |> List.first()
+      refute tr["content"] =~ "[philter: truncated"
+      refute Enum.any?(decoded["tools"] || [], &(&1["name"] == "philter_retrieve"))
+      Plug.Conn.resp(c, 200, ~s({"id":"m","usage":{"input_tokens":10,"output_tokens":5}}))
+    end)
+
+    big = String.duplicate("y", 9000)
+    conn
+    |> put_req_header("x-api-key", raw)
+    |> post(~p"/proxy/v1/messages", %{"model" => "claude-fable-5", "stream" => false, "messages" => [%{"role" => "user", "content" => [%{"type" => "tool_result", "tool_use_id" => "t", "content" => big}]}]})
+  end
 end
