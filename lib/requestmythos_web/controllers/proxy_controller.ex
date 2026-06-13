@@ -18,6 +18,7 @@ defmodule RequestmythosWeb.ProxyController do
   """
   use RequestmythosWeb, :controller
   alias Requestmythos.{Vault, Budget, Proxy}
+  alias Requestmythos.Proxy.CacheOptimizer
 
   def messages(conn, params) do
     %{allocation: alloc, model: model, org: org} = conn.assigns.proxy_ctx
@@ -37,6 +38,7 @@ defmodule RequestmythosWeb.ProxyController do
       )
     else
       {:ok, master_key} = Vault.Store.fetch_decrypted(org)
+      params = if org.cache_optimization, do: CacheOptimizer.optimize(params), else: params
       raw_body = Jason.encode!(params)
 
       if streaming?(params) do
